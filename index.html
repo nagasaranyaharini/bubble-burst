@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#070b18" />
+  <title>Buuble Burst</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="game-header" aria-label="Game Header">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1 class="brand-title">Buuble Burst</h1>
+      </div>
+      <div class="status-pill" id="level-indicator" aria-live="polite">
+        <span class="status-label">Levels</span>
+        <span class="status-value">5</span>
+      </div>
+    </header>
+
+    <main class="stage-wrapper">
+      <section class="canvas-frame" aria-label="Game Viewport">
+        <canvas id="game-canvas" width="480" height="720">
+          Your browser does not support the HTML5 Canvas element.
+        </canvas>
+      </section>
+    </main>
+
+    <footer class="game-footer">
+      <p class="footer-note">HTML5 Canvas &bull; Ready for Phase 2</p>
+    </footer>
+  </div>
+
+  <script src="script.js" defer></script>
+</body>
+</html>
