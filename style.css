@@ -853,6 +853,193 @@ body {
   cursor: pointer;
 }
 
+/* Level Complete Overlay Card inside Canvas Frame */
+.stage-overlay {
+  position: absolute;
+  inset: 2px;
+  border-radius: calc(var(--radius-lg) - 2px);
+  background: rgba(5, 9, 20, 0.74);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(14px, 4vw, 24px);
+  opacity: 0;
+  transition: opacity 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 3;
+}
+
+.stage-overlay.is-visible {
+  opacity: 1;
+}
+
+.stage-overlay[hidden] {
+  display: none;
+}
+
+.stage-card {
+  width: 100%;
+  max-width: 340px;
+  padding: clamp(18px, 4%, 26px) clamp(16px, 4%, 24px);
+  border-radius: 22px;
+  background: rgba(13, 22, 46, 0.94);
+  border: 1.5px solid rgba(34, 211, 238, 0.45);
+  box-shadow:
+    0 22px 48px rgba(2, 6, 23, 0.8),
+    0 0 32px rgba(34, 211, 238, 0.16),
+    0 0 42px rgba(168, 85, 247, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  transform: translateY(10px) scale(0.96);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stage-overlay.is-visible .stage-card {
+  transform: translateY(0) scale(1);
+}
+
+.stage-card-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-cyan);
+  margin-bottom: 8px;
+}
+
+.stage-card-title {
+  font-size: clamp(1.25rem, 3.8vw, 1.6rem);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+
+.stage-card-subtitle {
+  font-size: clamp(0.8rem, 2.2vw, 0.9rem);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  margin-bottom: 16px;
+}
+
+.stage-stats {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.stage-stat {
+  padding: 9px 10px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stage-stat-label {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.stage-stat-value {
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--accent-cyan);
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-level-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.level-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.28);
+  transition: transform 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.level-dot.is-done {
+  background: var(--accent-cyan);
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.65);
+  transform: scale(1.1);
+}
+
+.stage-continue-btn {
+  width: 100%;
+  padding: 12px 20px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  background: linear-gradient(
+    130deg,
+    var(--accent-cyan) 0%,
+    var(--accent-soft-blue) 42%,
+    var(--accent-purple) 100%
+  );
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 0.94rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow:
+    0 10px 24px rgba(2, 6, 23, 0.5),
+    0 0 22px rgba(34, 211, 238, 0.28);
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.24s ease,
+    opacity 0.2s ease,
+    filter 0.2s ease;
+}
+
+.stage-continue-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow:
+    0 14px 30px rgba(2, 6, 23, 0.6),
+    0 0 28px rgba(34, 211, 238, 0.42);
+}
+
+.stage-continue-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.stage-continue-btn:disabled {
+  cursor: default;
+  opacity: 0.72;
+  filter: saturate(0.8);
+}
+
+.stage-continue-btn:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 3px;
+}
+
+.stage-card-note {
+  min-height: 16px;
+  margin-top: 10px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #a5f3fc;
+  line-height: 1.35;
+}
+
 /* Game Footer */
 .game-footer {
   text-align: center;
@@ -981,6 +1168,10 @@ body {
   .life-heart.is-losing {
     animation: none;
   }
+
+  .stage-overlay,
+  .stage-card,
+  .stage-continue-btn,
 
   .screen,
   .play-btn,

@@ -1,8 +1,9 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 11: Centralized lives and mistake tracking (3 starting lives, heart HUD
- * with loss animation, no penalty for missed clicks, and locked Game Over state).
+ * Phase 12: Complete playable Level 1 gameplay (1 -> 2 -> 3 -> 4 -> 5) with
+ * beginner-friendly slow bubble motion, full HUD integration, polished
+ * Level Complete overlay, and a click-locked Continue button for Level 2.
  */
 
 (function () {
@@ -13,7 +14,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.11.0",
+    VERSION: "0.12.0",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
     POINTS_PER_POP: 10,
@@ -22,6 +23,7 @@
     LOGICAL_HEIGHT: 720,
     MAX_DELTA_SECONDS: 0.05,
     TRANSITION_MS: 320,
+    LEVEL_COMPLETION_DELAY_MS: 450,
     STAR_COUNT: 56,
     GLOW_ORB_COUNT: 5,
     STAGE_PADDING: 22,
@@ -29,7 +31,7 @@
     BUBBLE_RADIUS: 38,
     BUBBLE_SAFE_MARGIN: 30,
     BUBBLE_MIN_GAP: 26,
-    BUBBLE_BASE_SPEEDS: Object.freeze([62, 74, 86, 98, 110]),
+    BUBBLE_BASE_SPEEDS: Object.freeze([42, 46, 50, 54, 58]),
     BUBBLE_BASE_ANGLES_DEG: Object.freeze([32, 128, 218, 312, 68]),
     COLORS: Object.freeze({
       bgTop: "#060b1c",
@@ -114,14 +116,44 @@
 
   /**
    * Scalable 5-level registry.
-   * Each entry serves as the contract for future level configuration data.
+   * Level 1 is configured with beginner-friendly speeds; Levels 2-5 remain
+   * structured placeholders ready for upcoming phases.
    */
   const LEVEL_CATALOG = Object.freeze([
-    Object.freeze({ id: 1, name: "Level 1", resourcePath: "assets/resources/level-1.json" }),
-    Object.freeze({ id: 2, name: "Level 2", resourcePath: "assets/resources/level-2.json" }),
-    Object.freeze({ id: 3, name: "Level 3", resourcePath: "assets/resources/level-3.json" }),
-    Object.freeze({ id: 4, name: "Level 4", resourcePath: "assets/resources/level-4.json" }),
-    Object.freeze({ id: 5, name: "Level 5", resourcePath: "assets/resources/level-5.json" })
+    Object.freeze({
+      id: 1,
+      name: "Level 1",
+      subtitle: "Gentle Drift",
+      implemented: true,
+      bubbleCount: 5,
+      bubbleRadius: 38,
+      baseSpeeds: Object.freeze([42, 46, 50, 54, 58]),
+      resourcePath: "assets/resources/level-1.json"
+    }),
+    Object.freeze({
+      id: 2,
+      name: "Level 2",
+      implemented: false,
+      resourcePath: "assets/resources/level-2.json"
+    }),
+    Object.freeze({
+      id: 3,
+      name: "Level 3",
+      implemented: false,
+      resourcePath: "assets/resources/level-3.json"
+    }),
+    Object.freeze({
+      id: 4,
+      name: "Level 4",
+      implemented: false,
+      resourcePath: "assets/resources/level-4.json"
+    }),
+    Object.freeze({
+      id: 5,
+      name: "Level 5",
+      implemented: false,
+      resourcePath: "assets/resources/level-5.json"
+    })
   ]);
 
   /**
@@ -812,12 +844,16 @@
     }
 
     /**
+     * Displays the active level name in the HUD while preserving 5-level metadata.
      * @param {number} levelNumber
      * @param {number} totalLevels
+     * @param {string} [levelName]
      */
-    setLevel(levelNumber, totalLevels) {
+    setLevel(levelNumber, totalLevels, levelName) {
       if (this.levelEl) {
-        this.levelEl.textContent = `${levelNumber} / ${totalLevels}`;
+        this.levelEl.textContent = levelName || `Level ${levelNumber}`;
+        this.levelEl.setAttribute("aria-label", `Level ${levelNumber} of ${totalLevels}`);
+        this.levelEl.title = `Level ${levelNumber} of ${totalLevels}`;
       }
     }
 
@@ -908,9 +944,160 @@
 
     reset() {
       this.setScore(0, false);
-      this.setLevel(1, CONFIG.TOTAL_LEVELS);
+      this.setLevel(1, CONFIG.TOTAL_LEVELS, "Level 1");
       this.setLives(CONFIG.DEFAULT_LIVES, false);
       this.setNextBubble(null);
+    }
+  }
+
+  /**
+   * Manages the Level Complete overlay card and Continue button transitions,
+   * preventing repeated clicks during level transition states.
+   */
+  class LevelCompleteModal {
+    /**
+     * @param {object} elements
+     * @param {HTMLElement | null} elements.overlayEl
+     * @param {HTMLElement | null} elements.badgeEl
+     * @param {HTMLElement | null} elements.titleEl
+     * @param {HTMLElement | null} elements.summaryEl
+     * @param {HTMLElement | null} elements.scoreEl
+     * @param {HTMLElement | null} elements.livesEl
+     * @param {HTMLElement | null} elements.dotsEl
+     * @param {HTMLButtonElement | null} elements.continueBtn
+     * @param {HTMLElement | null} elements.noteEl
+     */
+    constructor({
+      overlayEl,
+      badgeEl,
+      titleEl,
+      summaryEl,
+      scoreEl,
+      livesEl,
+      dotsEl,
+      continueBtn,
+      noteEl
+    }) {
+      this.overlayEl = overlayEl;
+      this.badgeEl = badgeEl;
+      this.titleEl = titleEl;
+      this.summaryEl = summaryEl;
+      this.scoreEl = scoreEl;
+      this.livesEl = livesEl;
+      this.dotsEl = dotsEl;
+      this.continueBtn = continueBtn;
+      this.noteEl = noteEl;
+
+      this.transitionLocked = false;
+      this.onContinueHandler = null;
+      this.handleContinueClick = this.onContinueClicked.bind(this);
+    }
+
+    /**
+     * @param {() => void} handler
+     */
+    bindContinue(handler) {
+      this.onContinueHandler = handler;
+      if (this.continueBtn) {
+        this.continueBtn.addEventListener("click", this.handleContinueClick);
+      }
+    }
+
+    onContinueClicked() {
+      if (this.transitionLocked) {
+        return;
+      }
+      this.transitionLocked = true;
+      if (this.continueBtn) {
+        this.continueBtn.disabled = true;
+      }
+      if (this.onContinueHandler) {
+        this.onContinueHandler();
+      }
+    }
+
+    /**
+     * Displays the Level Complete card populated with level results.
+     * @param {object} data
+     * @param {number} data.levelNumber
+     * @param {number} data.totalLevels
+     * @param {string} data.levelName
+     * @param {number} data.score
+     * @param {number} data.lives
+     * @param {boolean} data.hasNextLevel
+     */
+    show({ levelNumber, totalLevels, levelName, score, lives, hasNextLevel }) {
+      if (!this.overlayEl) {
+        return;
+      }
+
+      if (this.badgeEl) {
+        this.badgeEl.textContent = `LEVEL ${levelNumber} OF ${totalLevels}`;
+      }
+      if (this.titleEl) {
+        this.titleEl.textContent = `${levelName} Complete!`;
+      }
+      if (this.summaryEl) {
+        this.summaryEl.textContent = `All ${CONFIG.BUBBLE_COUNT} bubbles popped in order \u2022 +${CONFIG.SEQUENCE_BONUS} Bonus!`;
+      }
+      if (this.scoreEl) {
+        this.scoreEl.textContent = String(score);
+      }
+      if (this.livesEl) {
+        this.livesEl.textContent = String(lives);
+      }
+      if (this.dotsEl) {
+        const dots = this.dotsEl.querySelectorAll(".level-dot");
+        dots.forEach((dot, index) => {
+          dot.classList.toggle("is-done", index < levelNumber);
+        });
+      }
+
+      this.transitionLocked = false;
+      if (this.continueBtn) {
+        this.continueBtn.disabled = false;
+        this.continueBtn.textContent = hasNextLevel
+          ? `Continue to Level ${levelNumber + 1}`
+          : "Finish Game";
+      }
+      if (this.noteEl) {
+        this.noteEl.textContent = "";
+      }
+
+      this.overlayEl.hidden = false;
+      void this.overlayEl.offsetWidth;
+      this.overlayEl.classList.add("is-visible");
+    }
+
+    /**
+     * Locks the Continue button and displays transition readiness feedback.
+     * @param {string} buttonLabel
+     * @param {string} noteText
+     */
+    setTransitioningState(buttonLabel, noteText) {
+      this.transitionLocked = true;
+      if (this.continueBtn) {
+        this.continueBtn.disabled = true;
+        this.continueBtn.textContent = buttonLabel;
+      }
+      if (this.noteEl) {
+        this.noteEl.textContent = noteText;
+      }
+    }
+
+    hide() {
+      if (!this.overlayEl) {
+        return;
+      }
+      this.overlayEl.classList.remove("is-visible");
+      this.overlayEl.hidden = true;
+      this.transitionLocked = false;
+      if (this.continueBtn) {
+        this.continueBtn.disabled = false;
+      }
+      if (this.noteEl) {
+        this.noteEl.textContent = "";
+      }
     }
   }
 
@@ -1670,11 +1857,12 @@
     /**
      * Generates an independent speed and non-axial direction for each bubble.
      * @param {number} index
+     * @param {readonly number[]} [baseSpeeds=CONFIG.BUBBLE_BASE_SPEEDS]
      * @returns {{ vx: number, vy: number }}
      */
-    createVelocity(index) {
-      const baseSpeed = CONFIG.BUBBLE_BASE_SPEEDS[index % CONFIG.BUBBLE_BASE_SPEEDS.length];
-      const speed = baseSpeed + (Math.random() * 10 - 5);
+    createVelocity(index, baseSpeeds = CONFIG.BUBBLE_BASE_SPEEDS) {
+      const baseSpeed = baseSpeeds[index % baseSpeeds.length];
+      const speed = baseSpeed + (Math.random() * 6 - 3);
       const baseAngleDeg =
         CONFIG.BUBBLE_BASE_ANGLES_DEG[index % CONFIG.BUBBLE_BASE_ANGLES_DEG.length];
       const angleRad = ((baseAngleDeg + (Math.random() * 24 - 12)) * Math.PI) / 180;
@@ -1682,8 +1870,8 @@
       let vx = Math.cos(angleRad) * speed;
       let vy = Math.sin(angleRad) * speed;
 
-      // Ensure clear motion along both axes so bubbles never crawl straight on one axis
-      const minAxisSpeed = 24;
+      // Ensure clear motion along both axes while remaining beginner-friendly
+      const minAxisSpeed = 18;
       if (Math.abs(vx) < minAxisSpeed) {
         vx = (vx >= 0 ? 1 : -1) * minAxisSpeed;
       }
@@ -1697,10 +1885,14 @@
     /**
      * Spawns `count` bubbles numbered `1..count` without overlaps.
      * @param {number} [count=CONFIG.BUBBLE_COUNT]
+     * @param {object} [options]
+     * @param {number} [options.radius=CONFIG.BUBBLE_RADIUS]
+     * @param {readonly number[]} [options.baseSpeeds=CONFIG.BUBBLE_BASE_SPEEDS]
      * @returns {Bubble[]}
      */
-    spawnNumberedBubbles(count = CONFIG.BUBBLE_COUNT) {
-      const radius = CONFIG.BUBBLE_RADIUS;
+    spawnNumberedBubbles(count = CONFIG.BUBBLE_COUNT, options = {}) {
+      const radius = options.radius || CONFIG.BUBBLE_RADIUS;
+      const baseSpeeds = options.baseSpeeds || CONFIG.BUBBLE_BASE_SPEEDS;
       const safeInset = CONFIG.BUBBLE_SAFE_MARGIN + radius;
       const minX = safeInset;
       const maxX = this.canvasWidth - safeInset;
@@ -1713,7 +1905,7 @@
 
       for (let i = 0; i < count; i++) {
         const number = i + 1;
-        const { vx, vy } = this.createVelocity(i);
+        const { vx, vy } = this.createVelocity(i, baseSpeeds);
         let placed = null;
 
         for (let attempt = 0; attempt < maxAttemptsPerBubble; attempt++) {
@@ -1827,6 +2019,7 @@
       this.popBursts = [];
       this.statusBanner = null;
       this.levelCompleteState = { active: false, elapsed: 0 };
+      this.completionDelayTimer = null;
       this.gameOverState = {
         active: false,
         elapsed: 0,
@@ -1850,12 +2043,22 @@
     }
 
     enter() {
-      const levelNumber = this.engine.levels.currentLevelNumber;
+      window.clearTimeout(this.completionDelayTimer);
+      this.completionDelayTimer = null;
+      if (this.engine.levelModal) {
+        this.engine.levelModal.hide();
+      }
+
+      const levelConfig = this.engine.levels.currentLevel || LEVEL_CATALOG[0];
+      const levelNumber = levelConfig.id || this.engine.levels.currentLevelNumber;
+      const bubbleCount = levelConfig.bubbleCount || CONFIG.BUBBLE_COUNT;
+
+      this.sequence = new SequenceManager(CONFIG.TOTAL_LEVELS, bubbleCount);
       this.sequence.reset(levelNumber);
 
       // Preserve existing score & lives across levels; reset happens only on startNewGame()
       this.engine.hud.setScore(this.engine.score.currentScore, false);
-      this.engine.hud.setLevel(this.sequence.currentLevel, this.sequence.totalLevels);
+      this.engine.hud.setLevel(levelNumber, this.sequence.totalLevels, levelConfig.name);
       this.engine.hud.setLives(this.engine.lives.currentLives, false);
       this.engine.hud.setNextBubble(this.sequence.nextExpectedNumber);
 
@@ -1869,13 +2072,18 @@
         active: false,
         elapsed: 0,
         finalScore: this.engine.score.currentScore,
-        finalLevel: this.sequence.currentLevel,
+        finalLevel: levelNumber,
         mistakes: this.engine.lives.mistakeCount
       };
 
-      this.bubbles = this.spawner.spawnNumberedBubbles(CONFIG.BUBBLE_COUNT);
+      this.bubbles = this.spawner.spawnNumberedBubbles(bubbleCount, {
+        radius: levelConfig.bubbleRadius || CONFIG.BUBBLE_RADIUS,
+        baseSpeeds: levelConfig.baseSpeeds || CONFIG.BUBBLE_BASE_SPEEDS
+      });
       this.wallCollider.resolveAll(this.bubbles);
       this.engine.state = GameState.PLAYING;
+
+      this.showStatusBanner(`${levelConfig.name} \u2022 Pop bubbles 1 to 5 in order!`, "positive", 2.2);
 
       this.engine.input.setHandlers({
         onTap: this.onCanvasTap,
@@ -1885,6 +2093,11 @@
     }
 
     exit() {
+      window.clearTimeout(this.completionDelayTimer);
+      this.completionDelayTimer = null;
+      if (this.engine.levelModal) {
+        this.engine.levelModal.hide();
+      }
       this.engine.input.clearHandlers();
       this.handlePointerLeave();
       this.clearSelection();
@@ -1977,7 +2190,8 @@
     }
 
     /**
-     * Transitions the stage into the locked level-completion state after all 5 pops.
+     * Transitions the stage into the locked level-completion state after all 5 pops
+     * and presents the polished Level Complete screen with a Continue button.
      */
     triggerLevelComplete() {
       this.sequence.lock();
@@ -1986,6 +2200,26 @@
       this.statusBanner = null;
       this.engine.state = GameState.LEVEL_COMPLETE;
       this.levelCompleteState = { active: true, elapsed: 0 };
+
+      const levelConfig = this.engine.levels.currentLevel || LEVEL_CATALOG[0];
+      const delay = this.engine.prefersReducedMotion ? 0 : CONFIG.LEVEL_COMPLETION_DELAY_MS;
+
+      window.clearTimeout(this.completionDelayTimer);
+      this.completionDelayTimer = window.setTimeout(() => {
+        if (!this.levelCompleteState.active || this.engine.state !== GameState.LEVEL_COMPLETE) {
+          return;
+        }
+        if (this.engine.levelModal) {
+          this.engine.levelModal.show({
+            levelNumber: this.sequence.currentLevel,
+            totalLevels: this.sequence.totalLevels,
+            levelName: levelConfig.name,
+            score: this.engine.score.currentScore,
+            lives: this.engine.lives.currentLives,
+            hasNextLevel: this.engine.levels.hasNextLevel()
+          });
+        }
+      }, delay);
     }
 
     /**
@@ -2259,10 +2493,8 @@
       this.renderTapRipples(ctx, reducedMotion);
       this.renderStatusBanner(ctx, reducedMotion);
 
-      // Layer 5: Level-completion or Game Over overlay
-      if (this.levelCompleteState.active) {
-        this.renderLevelCompleteOverlay(ctx, reducedMotion);
-      } else if (this.gameOverState.active) {
+      // Layer 5: Game Over overlay (Level Complete is rendered via interactive #level-complete-overlay)
+      if (this.gameOverState.active) {
         this.renderGameOverOverlay(ctx, reducedMotion);
       }
     }
@@ -2398,90 +2630,6 @@
     }
 
     /**
-     * Renders a clean Level Complete state card once all 5 bubbles are popped in order.
-     * @param {CanvasRenderingContext2D} ctx
-     * @param {boolean} reducedMotion
-     */
-    renderLevelCompleteOverlay(ctx, reducedMotion) {
-      const { LOGICAL_WIDTH: w, LOGICAL_HEIGHT: h, COLORS } = CONFIG;
-      const fade = reducedMotion ? 1 : Math.min(this.levelCompleteState.elapsed / 0.32, 1);
-
-      ctx.save();
-      ctx.globalAlpha = fade;
-
-      // Subtle dark glass scrim inside stage frame
-      ctx.fillStyle = "rgba(5, 9, 20, 0.68)";
-      ctx.fillRect(19, 19, w - 38, h - 38);
-
-      const cardW = 340;
-      const cardH = 220;
-      const cardX = (w - cardW) / 2;
-      const cardY = (h - cardH) / 2;
-
-      ctx.save();
-      ctx.shadowColor = "rgba(2, 6, 23, 0.75)";
-      ctx.shadowBlur = 28;
-      ctx.shadowOffsetY = 12;
-
-      this.traceRoundedRect(ctx, cardX, cardY, cardW, cardH, 22);
-      ctx.fillStyle = "rgba(13, 22, 46, 0.92)";
-      ctx.fill();
-      ctx.restore();
-
-      const borderGrad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
-      borderGrad.addColorStop(0, "rgba(34, 211, 238, 0.7)");
-      borderGrad.addColorStop(0.5, "rgba(96, 165, 250, 0.55)");
-      borderGrad.addColorStop(1, "rgba(168, 85, 247, 0.7)");
-      ctx.strokeStyle = borderGrad;
-      ctx.lineWidth = 2;
-      this.traceRoundedRect(ctx, cardX, cardY, cardW, cardH, 22);
-      ctx.stroke();
-
-      // Badge pill
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.font = '700 11px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = COLORS.cyan;
-      ctx.fillText(
-        `LEVEL ${this.sequence.currentLevel} OF ${this.sequence.totalLevels}`,
-        w / 2,
-        cardY + 42
-      );
-
-      // Main completion title
-      ctx.font = '800 26px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = COLORS.textPrimary;
-      ctx.fillText("SEQUENCE COMPLETE!", w / 2, cardY + 86);
-
-      // Summary line
-      ctx.font = '500 14px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = COLORS.textSecondary;
-      ctx.fillText(
-        `Score: ${this.engine.score.currentScore} (+${CONFIG.SEQUENCE_BONUS} Sequence Bonus!)`,
-        w / 2,
-        cardY + 122
-      );
-
-      // 5 completed level dots
-      const dotSpacing = 24;
-      const totalDotW = (CONFIG.TOTAL_LEVELS - 1) * dotSpacing;
-      for (let i = 0; i < CONFIG.TOTAL_LEVELS; i++) {
-        const dx = w / 2 - totalDotW / 2 + i * dotSpacing;
-        const dy = cardY + 158;
-        ctx.beginPath();
-        ctx.arc(dx, dy, 5, 0, Math.PI * 2);
-        ctx.fillStyle = i < this.sequence.currentLevel ? COLORS.cyan : "rgba(148, 163, 184, 0.28)";
-        ctx.fill();
-      }
-
-      ctx.font = '500 12px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = "rgba(148, 163, 184, 0.8)";
-      ctx.fillText("Use Back to Home to return or replay", w / 2, cardY + 190);
-
-      ctx.restore();
-    }
-
-    /**
      * Renders the Game Over overlay card when lives reach zero, preserving
      * current score and level progress.
      * @param {CanvasRenderingContext2D} ctx
@@ -2602,8 +2750,9 @@
     /**
      * @param {HTMLCanvasElement} canvas
      * @param {HUDManager} hud
+     * @param {LevelCompleteModal | null} [levelModal=null]
      */
-    constructor(canvas, hud) {
+    constructor(canvas, hud, levelModal = null) {
       this.canvas = canvas;
       this.ctx = canvas.getContext("2d");
 
@@ -2623,11 +2772,13 @@
         maxLives: CONFIG.DEFAULT_LIVES
       });
       this.hud = hud;
+      this.levelModal = levelModal;
       this.input = new InputManager(canvas, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
       this.scenes = new Map();
       this.activeScene = null;
 
       this.initialized = false;
+      this.isTransitioningLevel = false;
       this.rafId = null;
       this.lastTimestamp = 0;
       this.dpr = 1;
@@ -2708,11 +2859,43 @@
      * Starts a completely new game from Level 1 with fresh score (0) and lives (3).
      */
     startNewGame() {
+      this.isTransitioningLevel = false;
+      if (this.levelModal) {
+        this.levelModal.hide();
+      }
       this.levels.selectLevel(1);
       this.score.reset();
       this.lives.reset();
       this.hud.reset();
       this.start();
+    }
+
+    /**
+     * Prepares the transition toward Level 2 when the player clicks Continue,
+     * guarding against repeated clicks while Level 2 awaits the next phase.
+     */
+    prepareNextLevel() {
+      if (this.isTransitioningLevel) {
+        return;
+      }
+      this.isTransitioningLevel = true;
+
+      const nextLevelNumber = this.levels.currentLevelNumber + 1;
+      const nextLevel = this.levels.levels[nextLevelNumber - 1];
+
+      if (nextLevel && nextLevel.implemented) {
+        this.levels.selectLevel(nextLevelNumber);
+        this.setScene(GameState.READY);
+        this.isTransitioningLevel = false;
+        return;
+      }
+
+      if (this.levelModal) {
+        this.levelModal.setTransitioningState(
+          `Level ${nextLevelNumber} Prepared`,
+          `Level ${nextLevelNumber} will be unlocked in the next phase.`
+        );
+      }
     }
 
     /**
@@ -2753,6 +2936,10 @@
         this.activeScene.exit();
         this.activeScene = null;
       }
+      if (this.levelModal) {
+        this.levelModal.hide();
+      }
+      this.isTransitioningLevel = false;
       this.input.detach();
       this.state = GameState.LANDING;
     }
@@ -2895,7 +3082,22 @@
     });
     hud.reset();
 
-    const engine = new GameEngine(canvas, hud);
+    const levelModal = new LevelCompleteModal({
+      overlayEl: document.getElementById("level-complete-overlay"),
+      badgeEl: document.getElementById("level-complete-badge"),
+      titleEl: document.getElementById("level-complete-title"),
+      summaryEl: document.getElementById("level-complete-summary"),
+      scoreEl: document.getElementById("level-complete-score"),
+      livesEl: document.getElementById("level-complete-lives"),
+      dotsEl: document.getElementById("level-complete-dots"),
+      continueBtn: document.getElementById("continue-btn"),
+      noteEl: document.getElementById("level-complete-note")
+    });
+
+    const engine = new GameEngine(canvas, hud, levelModal);
+    levelModal.bindContinue(() => {
+      engine.prepareNextLevel();
+    });
     engine.init();
     engine.state = GameState.LANDING;
 
@@ -2916,10 +3118,12 @@
       SequenceManager,
       ScoreManager,
       LivesManager,
+      LevelCompleteModal,
       WallCollisionSystem,
       SpriteCollisionSystem,
       engine,
       hud,
+      levelModal,
       screens
     });
   }

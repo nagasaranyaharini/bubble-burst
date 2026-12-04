@@ -46,7 +46,7 @@
     </main>
 
     <footer class="landing-footer">
-      <p class="version-label">Version 0.11.0</p>
+      <p class="version-label">Version 0.12.0</p>
     </footer>
   </section>
 
@@ -112,11 +112,53 @@
           <canvas id="game-canvas" width="480" height="720">
             Your browser does not support the HTML5 Canvas element.
           </canvas>
+
+          <!-- Level Complete Overlay (Phase 12) -->
+          <div
+            id="level-complete-overlay"
+            class="stage-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="level-complete-title"
+            hidden
+          >
+            <div class="stage-card">
+              <span class="stage-card-badge" id="level-complete-badge">LEVEL 1 OF 5</span>
+              <h3 class="stage-card-title" id="level-complete-title">Level 1 Complete!</h3>
+              <p class="stage-card-subtitle" id="level-complete-summary">
+                All 5 bubbles popped in order &bull; +50 Bonus!
+              </p>
+
+              <div class="stage-stats" aria-label="Level Results">
+                <div class="stage-stat">
+                  <span class="stage-stat-label">Score</span>
+                  <span class="stage-stat-value" id="level-complete-score">100</span>
+                </div>
+                <div class="stage-stat">
+                  <span class="stage-stat-label">Lives</span>
+                  <span class="stage-stat-value" id="level-complete-lives">3</span>
+                </div>
+              </div>
+
+              <div class="stage-level-dots" id="level-complete-dots" aria-hidden="true">
+                <span class="level-dot is-done"></span>
+                <span class="level-dot"></span>
+                <span class="level-dot"></span>
+                <span class="level-dot"></span>
+                <span class="level-dot"></span>
+              </div>
+
+              <button id="continue-btn" class="stage-continue-btn" type="button">
+                Continue to Level 2
+              </button>
+              <p class="stage-card-note" id="level-complete-note" aria-live="polite"></p>
+            </div>
+          </div>
         </section>
       </main>
 
       <footer class="game-footer">
-        <p class="footer-note">Bubble Burst &bull; v0.11.0 &bull; Stage Ready</p>
+        <p class="footer-note">Bubble Burst &bull; v0.12.0 &bull; Level 1 Ready</p>
       </footer>
     </div>
   </section>
