@@ -4,34 +4,84 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#070b18" />
-  <title>Buuble Burst</title>
+  <title>Bubble Burst</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <header class="game-header" aria-label="Game Header">
-      <div class="brand">
-        <span class="brand-dot" aria-hidden="true"></span>
-        <h1 class="brand-title">Buuble Burst</h1>
-      </div>
-      <div class="status-pill" id="level-indicator" aria-live="polite">
-        <span class="status-label">Levels</span>
-        <span class="status-value">5</span>
-      </div>
-    </header>
+  <!-- Landing Screen Section -->
+  <section id="landing-screen" class="screen landing-screen is-active" aria-label="Bubble Burst Landing Screen">
+    <div class="bubble-field" aria-hidden="true">
+      <span class="bubble bubble--1"></span>
+      <span class="bubble bubble--2"></span>
+      <span class="bubble bubble--3"></span>
+      <span class="bubble bubble--4"></span>
+      <span class="bubble bubble--5"></span>
+      <span class="bubble bubble--6"></span>
+      <span class="bubble bubble--7"></span>
+      <span class="bubble bubble--8"></span>
+      <span class="bubble bubble--9"></span>
+      <span class="bubble bubble--10"></span>
+    </div>
 
-    <main class="stage-wrapper">
-      <section class="canvas-frame" aria-label="Game Viewport">
-        <canvas id="game-canvas" width="480" height="720">
-          Your browser does not support the HTML5 Canvas element.
-        </canvas>
-      </section>
+    <main class="landing-content">
+      <div class="hero-emblem" aria-hidden="true">
+        <span class="emblem-orb emblem-orb--cyan"></span>
+        <span class="emblem-orb emblem-orb--purple"></span>
+        <span class="emblem-orb emblem-orb--pink"></span>
+      </div>
+
+      <h1 class="hero-title">BUBBLE BURST</h1>
+      <p class="hero-subtitle">Pop in the Perfect Order!</p>
+
+      <div class="cta-group">
+        <button id="play-now-btn" class="play-btn" type="button">
+          <span class="play-btn-text">PLAY NOW</span>
+        </button>
+      </div>
+
+      <aside class="instruction-card" aria-label="Game Instructions">
+        <span class="instruction-badge">How to Play</span>
+        <p class="instruction-text">Pop the bubbles in the correct numerical order.</p>
+      </aside>
     </main>
 
-    <footer class="game-footer">
-      <p class="footer-note">HTML5 Canvas &bull; Ready for Phase 2</p>
+    <footer class="landing-footer">
+      <p class="version-label">Version 0.2.0</p>
     </footer>
-  </div>
+  </section>
+
+  <!-- Placeholder Game Screen Section -->
+  <section id="game-screen" class="screen game-screen" aria-label="Game Screen" hidden>
+    <div class="app-shell">
+      <header class="game-header" aria-label="Game Header">
+        <div class="header-left">
+          <button id="back-to-menu-btn" class="back-btn" type="button" aria-label="Return to Landing Screen">
+            &larr; Menu
+          </button>
+          <div class="brand">
+            <span class="brand-dot" aria-hidden="true"></span>
+            <h2 class="brand-title">BUBBLE BURST</h2>
+          </div>
+        </div>
+        <div class="status-pill" id="level-indicator" aria-live="polite">
+          <span class="status-label">Levels</span>
+          <span class="status-value">5</span>
+        </div>
+      </header>
+
+      <main class="stage-wrapper">
+        <section class="canvas-frame" aria-label="Game Viewport">
+          <canvas id="game-canvas" width="480" height="720">
+            Your browser does not support the HTML5 Canvas element.
+          </canvas>
+        </section>
+      </main>
+
+      <footer class="game-footer">
+        <p class="footer-note">Bubble Burst &bull; v0.2.0 &bull; Canvas Ready</p>
+      </footer>
+    </div>
+  </section>
 
   <script src="script.js" defer></script>
 </body>

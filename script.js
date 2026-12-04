@@ -1,8 +1,8 @@
 /**
- * Buuble Burst — Initial Application & Engine Architecture
+ * Bubble Burst — Application, Screen Navigation & Engine Architecture
  *
- * Designed as a scalable foundation for a 5-level 2D HTML5 Canvas arcade game.
- * Gameplay systems and level mechanics will be added in subsequent phases.
+ * Phase 02: Elegant Landing Screen + Placeholder Game Screen transition.
+ * Preserves the scalable 5-level HTML5 Canvas foundation without gameplay logic yet.
  */
 
 (function () {
@@ -12,20 +12,24 @@
    * Immutable core configuration and visual tokens shared across the engine.
    */
   const CONFIG = Object.freeze({
-    TITLE: "Buuble Burst",
+    TITLE: "Bubble Burst",
+    VERSION: "0.2.0",
     TOTAL_LEVELS: 5,
     LOGICAL_WIDTH: 480,
     LOGICAL_HEIGHT: 720,
     MAX_DELTA_SECONDS: 0.05,
+    TRANSITION_MS: 320,
     COLORS: Object.freeze({
       bgTop: "#091024",
       bgBottom: "#060914",
       gridLine: "rgba(148, 163, 184, 0.06)",
       cyan: "#22d3ee",
       cyanSoft: "rgba(34, 211, 238, 0.16)",
+      softBlue: "#60a5fa",
       purple: "#a855f7",
       purpleSoft: "rgba(168, 85, 247, 0.16)",
-      textPrimary: "#f1f5f9",
+      pink: "#ec4899",
+      textPrimary: "#f8fafc",
       textSecondary: "#94a3b8",
       surfaceBorder: "rgba(148, 163, 184, 0.18)"
     })
@@ -36,6 +40,7 @@
    */
   const GameState = Object.freeze({
     BOOT: "boot",
+    LANDING: "landing",
     READY: "ready"
   });
 
@@ -150,7 +155,7 @@
   }
 
   /**
-   * Initial placeholder scene verifying canvas setup, DPI scaling, and visual theme.
+   * Placeholder canvas scene displayed after transitioning from the landing screen.
    */
   class StandbyScene extends BaseScene {
     constructor(engine) {
@@ -236,6 +241,7 @@
       ctx.arc(0, -24, 52, 0, Math.PI * 2);
       const ringGradient = ctx.createLinearGradient(-52, -76, 52, 28);
       ringGradient.addColorStop(0, colors.cyan);
+      ringGradient.addColorStop(0.5, colors.softBlue);
       ringGradient.addColorStop(1, colors.purple);
       ctx.strokeStyle = ringGradient;
       ctx.lineWidth = 2.5;
@@ -244,7 +250,7 @@
       // Minimal emblem core
       const orbGradient = ctx.createRadialGradient(-10, -34, 4, 0, -24, 34);
       orbGradient.addColorStop(0, "rgba(34, 211, 238, 0.65)");
-      orbGradient.addColorStop(0.6, "rgba(168, 85, 247, 0.28)");
+      orbGradient.addColorStop(0.55, "rgba(168, 85, 247, 0.3)");
       orbGradient.addColorStop(1, "rgba(17, 26, 51, 0.1)");
       ctx.fillStyle = orbGradient;
       ctx.beginPath();
@@ -254,15 +260,15 @@
       // Title
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.font = '700 28px "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.font = '700 26px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = colors.textPrimary;
-      ctx.fillText(CONFIG.TITLE, 0, 74);
+      ctx.fillText(CONFIG.TITLE.toUpperCase(), 0, 74);
 
-      // Architecture status subtitle
-      ctx.font = '500 13px "Inter", "Segoe UI", system-ui, sans-serif';
+      // Placeholder stage status
+      ctx.font = '500 13px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = colors.textSecondary;
       ctx.fillText(
-        `Canvas Ready • ${this.engine.levels.totalLevels}-Level Architecture`,
+        `Game Stage Placeholder \u2022 ${this.engine.levels.totalLevels} Levels Planned`,
         0,
         106
       );
@@ -304,11 +310,24 @@
       this.scenes = new Map();
       this.activeScene = null;
 
+      this.initialized = false;
       this.rafId = null;
       this.lastTimestamp = 0;
 
       this.handleResize = this.resize.bind(this);
       this.handleFrame = this.tick.bind(this);
+    }
+
+    /**
+     * Registers default scenes once during engine initialization.
+     */
+    init() {
+      if (this.initialized) {
+        return;
+      }
+      this.registerScene(GameState.READY, new StandbyScene(this));
+      this.setScene(GameState.READY);
+      this.initialized = true;
     }
 
     /**
@@ -349,18 +368,18 @@
     }
 
     /**
-     * Initializes scenes, viewport listeners, and starts the render loop.
+     * Starts or resumes the render loop and viewport listeners.
      */
     start() {
-      this.registerScene(GameState.READY, new StandbyScene(this));
+      this.init();
       this.resize();
-      window.addEventListener("resize", this.handleResize);
 
-      this.state = GameState.READY;
-      this.setScene(GameState.READY);
-
-      this.lastTimestamp = performance.now();
-      this.rafId = window.requestAnimationFrame(this.handleFrame);
+      if (this.rafId === null) {
+        window.addEventListener("resize", this.handleResize);
+        this.state = GameState.READY;
+        this.lastTimestamp = performance.now();
+        this.rafId = window.requestAnimationFrame(this.handleFrame);
+      }
     }
 
     /**
@@ -372,6 +391,7 @@
         this.rafId = null;
       }
       window.removeEventListener("resize", this.handleResize);
+      this.state = GameState.LANDING;
     }
 
     /**
@@ -393,22 +413,136 @@
   }
 
   /**
+   * Coordinates UI screen transitions between the Landing Screen and Game Screen.
+   */
+  class ScreenController {
+    /**
+     * @param {object} options
+     * @param {HTMLElement} options.landingScreen
+     * @param {HTMLElement} options.gameScreen
+     * @param {HTMLButtonElement} options.playButton
+     * @param {HTMLButtonElement | null} options.backButton
+     * @param {GameEngine} options.engine
+     */
+    constructor({ landingScreen, gameScreen, playButton, backButton, engine }) {
+      this.landingScreen = landingScreen;
+      this.gameScreen = gameScreen;
+      this.playButton = playButton;
+      this.backButton = backButton;
+      this.engine = engine;
+
+      this.currentScreen = "landing";
+      this.isTransitioning = false;
+      this.transitionTimer = null;
+
+      this.onPlayClick = this.showGameScreen.bind(this);
+      this.onBackClick = this.showLandingScreen.bind(this);
+    }
+
+    bindEvents() {
+      this.playButton.addEventListener("click", this.onPlayClick);
+      if (this.backButton) {
+        this.backButton.addEventListener("click", this.onBackClick);
+      }
+    }
+
+    /**
+     * Transitions smoothly from the Landing Screen to the Placeholder Game Screen.
+     */
+    showGameScreen() {
+      if (this.currentScreen === "game" || this.isTransitioning) {
+        return;
+      }
+
+      this.transitionTo(this.landingScreen, this.gameScreen, "game", () => {
+        this.engine.start();
+      });
+    }
+
+    /**
+     * Transitions smoothly back to the Landing Screen.
+     */
+    showLandingScreen() {
+      if (this.currentScreen === "landing" || this.isTransitioning) {
+        return;
+      }
+
+      this.engine.stop();
+      this.transitionTo(this.gameScreen, this.landingScreen, "landing");
+    }
+
+    /**
+     * Handles accessible fade transitions between two separate UI sections.
+     * @param {HTMLElement} outgoing
+     * @param {HTMLElement} incoming
+     * @param {"landing" | "game"} targetName
+     * @param {() => void} [onReveal]
+     */
+    transitionTo(outgoing, incoming, targetName, onReveal) {
+      this.isTransitioning = true;
+      window.clearTimeout(this.transitionTimer);
+
+      const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const delay = prefersReducedMotion ? 0 : CONFIG.TRANSITION_MS;
+
+      outgoing.classList.remove("is-active");
+
+      this.transitionTimer = window.setTimeout(() => {
+        outgoing.hidden = true;
+        incoming.hidden = false;
+
+        if (onReveal) {
+          onReveal();
+        }
+
+        // Force layout before adding active class so CSS transition triggers reliably.
+        void incoming.offsetWidth;
+        incoming.classList.add("is-active");
+
+        this.currentScreen = targetName;
+        this.isTransitioning = false;
+      }, delay);
+    }
+  }
+
+  /**
    * Application bootstrap.
    */
   function bootstrap() {
+    const landingScreen = document.getElementById("landing-screen");
+    const gameScreen = document.getElementById("game-screen");
+    const playButton = document.getElementById("play-now-btn");
+    const backButton = document.getElementById("back-to-menu-btn");
     const canvas = document.getElementById("game-canvas");
-    if (!(canvas instanceof HTMLCanvasElement)) {
-      console.error("Buuble Burst: Could not locate #game-canvas element.");
+
+    if (
+      !(landingScreen instanceof HTMLElement) ||
+      !(gameScreen instanceof HTMLElement) ||
+      !(playButton instanceof HTMLButtonElement) ||
+      !(canvas instanceof HTMLCanvasElement)
+    ) {
+      console.error("Bubble Burst: Missing required UI section or canvas elements.");
       return;
     }
 
     const engine = new GameEngine(canvas);
-    engine.start();
+    engine.init();
+    engine.state = GameState.LANDING;
+
+    const screens = new ScreenController({
+      landingScreen,
+      gameScreen,
+      playButton,
+      backButton: backButton instanceof HTMLButtonElement ? backButton : null,
+      engine
+    });
+    screens.bindEvents();
 
     // Expose read-only reference for debugging and future phase inspection
-    window.BuubleBurst = Object.freeze({
+    window.BubbleBurst = Object.freeze({
       config: CONFIG,
-      engine
+      engine,
+      screens
     });
   }
 
