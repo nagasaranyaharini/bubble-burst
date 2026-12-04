@@ -1,9 +1,9 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 08: Optimized circle-based sprite collision detection separate from
- * rendering and movement, handling overlapping bubbles and preparing for
- * ordered popping mechanics.
+ * Phase 09: Required bubble popping sequence (1 -> 2 -> 3 -> 4 -> 5) with
+ * positive pop bursts, incorrect-selection warning feedback, HUD next-bubble
+ * tracking, and locked level-completion state prepared for 5 levels.
  */
 
 (function () {
@@ -14,7 +14,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.8.0",
+    VERSION: "0.9.0",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
     LOGICAL_WIDTH: 480,
@@ -105,7 +105,9 @@
   const GameState = Object.freeze({
     BOOT: "boot",
     LANDING: "landing",
-    READY: "ready"
+    READY: "ready",
+    PLAYING: "playing",
+    LEVEL_COMPLETE: "level_complete"
   });
 
   /**
@@ -199,6 +201,87 @@
 
     hasNextLevel() {
       return this.currentIndex < this.levels.length - 1;
+    }
+  }
+
+  /**
+   * Tracks required popping order (1 -> 2 -> 3 -> 4 -> 5) and level-completion
+   * locking, structured to support all 5 playable levels.
+   */
+  class SequenceManager {
+    /**
+     * @param {number} [totalLevels=CONFIG.TOTAL_LEVELS]
+     * @param {number} [sequenceLength=CONFIG.BUBBLE_COUNT]
+     */
+    constructor(totalLevels = CONFIG.TOTAL_LEVELS, sequenceLength = CONFIG.BUBBLE_COUNT) {
+      this.totalLevels = totalLevels;
+      this.sequenceLength = sequenceLength;
+      this.currentLevel = 1;
+      this.expectedNumber = 1;
+      this.poppedNumbers = [];
+      this.completed = false;
+      this.locked = false;
+    }
+
+    /**
+     * Resets sequence tracking for a given 1-based level (1..5).
+     * @param {number} [levelNumber=1]
+     */
+    reset(levelNumber = 1) {
+      const clampedLevel = Math.min(Math.max(levelNumber, 1), this.totalLevels);
+      this.currentLevel = clampedLevel;
+      this.expectedNumber = 1;
+      this.poppedNumbers = [];
+      this.completed = false;
+      this.locked = false;
+    }
+
+    get nextExpectedNumber() {
+      return this.completed ? null : this.expectedNumber;
+    }
+
+    lock() {
+      this.locked = true;
+    }
+
+    /**
+     * Validates a tap against the required numerical sequence.
+     * @param {Bubble} bubble
+     * @returns {{ accepted: boolean, expected: number | null, poppedNumber: number, completed: boolean }}
+     */
+    attemptPop(bubble) {
+      if (this.locked || this.completed || !bubble || !bubble.active || bubble.popped) {
+        return {
+          accepted: false,
+          expected: this.nextExpectedNumber,
+          poppedNumber: bubble ? bubble.number : 0,
+          completed: this.completed
+        };
+      }
+
+      if (bubble.number !== this.expectedNumber) {
+        return {
+          accepted: false,
+          expected: this.expectedNumber,
+          poppedNumber: bubble.number,
+          completed: false
+        };
+      }
+
+      this.poppedNumbers.push(bubble.number);
+      if (this.expectedNumber >= this.sequenceLength) {
+        this.completed = true;
+        this.locked = true;
+      } else {
+        this.expectedNumber += 1;
+      }
+
+      return {
+        accepted: true,
+        expected: this.nextExpectedNumber,
+        poppedNumber: bubble.number,
+        completed: this.completed
+      };
     }
   }
 
@@ -562,6 +645,7 @@
     }
 
     /**
+     * Displays the next required bubble number (or completion check) in the HUD.
      * @param {string | number | null} label
      */
     setNextBubble(label) {
@@ -569,6 +653,36 @@
         return;
       }
       const textEl = this.nextBubbleEl.querySelector(".next-bubble-placeholder");
+      this.nextBubbleEl.classList.remove("is-active", "is-complete");
+
+      if (typeof label === "number") {
+        const palette = BUBBLE_PALETTES[(label - 1) % BUBBLE_PALETTES.length];
+        this.nextBubbleEl.style.setProperty("--next-light", palette.light);
+        this.nextBubbleEl.style.setProperty("--next-base", palette.base);
+        this.nextBubbleEl.style.setProperty("--next-deep", palette.deep);
+        this.nextBubbleEl.style.setProperty("--next-rim", palette.rim);
+        this.nextBubbleEl.style.setProperty("--next-glow", palette.glow);
+        this.nextBubbleEl.classList.add("is-active");
+        this.nextBubbleEl.setAttribute("aria-label", `Next Bubble ${label}`);
+        if (textEl) {
+          textEl.textContent = String(label);
+        }
+        return;
+      }
+
+      this.nextBubbleEl.style.removeProperty("--next-light");
+      this.nextBubbleEl.style.removeProperty("--next-base");
+      this.nextBubbleEl.style.removeProperty("--next-deep");
+      this.nextBubbleEl.style.removeProperty("--next-rim");
+      this.nextBubbleEl.style.removeProperty("--next-glow");
+
+      if (label === "✓") {
+        this.nextBubbleEl.classList.add("is-complete");
+        this.nextBubbleEl.setAttribute("aria-label", "All Bubbles Popped");
+      } else {
+        this.nextBubbleEl.setAttribute("aria-label", "Next Bubble Placeholder");
+      }
+
       if (textEl) {
         textEl.textContent = label === null || label === undefined ? "--" : String(label);
       }
@@ -1084,13 +1198,15 @@
       this.radius = radius;
       this.palette = palette || BUBBLE_PALETTES[(number - 1) % BUBBLE_PALETTES.length];
 
-      // Interaction & visual feedback state (Phase 07)
+      // Interaction & sequence feedback state
       this.isSelected = false;
       this.isHovered = false;
       this.tapFeedbackTimer = 0;
       this.tapFeedbackDuration = 0.34;
+      this.warningTimer = 0;
+      this.warningDuration = 0.46;
 
-      // Reserved properties for future collision and popping phases
+      // Entity lifecycle & animation properties
       this.scale = 1;
       this.alpha = 1;
       this.active = true;
@@ -1123,7 +1239,25 @@
     }
 
     /**
-     * Advances bubble position and smooth selection/tap feedback animation.
+     * Triggers a visual warning shake and rose highlight when popped out of order.
+     */
+    triggerWarningFeedback() {
+      this.warningTimer = this.warningDuration;
+      this.isSelected = false;
+    }
+
+    /**
+     * Marks the bubble as popped and removes it from active interaction/rendering.
+     */
+    markPopped() {
+      this.popped = true;
+      this.active = false;
+      this.isSelected = false;
+      this.isHovered = false;
+    }
+
+    /**
+     * Advances bubble position and smooth hover/selection/warning feedback state.
      * Boundary collision detection is handled separately by WallCollisionSystem.
      * @param {number} dt
      */
@@ -1139,13 +1273,17 @@
         this.tapFeedbackTimer = Math.max(0, this.tapFeedbackTimer - dt);
       }
 
+      if (this.warningTimer > 0) {
+        this.warningTimer = Math.max(0, this.warningTimer - dt);
+      }
+
       const targetScale = this.isSelected ? 1.05 : this.isHovered ? 1.025 : 1;
       this.scale += (targetScale - this.scale) * Math.min(1, dt * 14);
     }
 
     /**
-     * Renders the glossy gradient sphere, highlights, selection halo, shadow/glow,
-     * and centered number.
+     * Renders the glossy gradient sphere, highlights, selection/warning halo,
+     * shadow/glow, and centered number.
      * @param {CanvasRenderingContext2D} ctx
      * @param {boolean} [reducedMotion=false]
      */
@@ -1168,17 +1306,26 @@
         }
       }
 
+      let warnProgress = 0;
+      let shakeOffsetX = 0;
+      if (this.warningTimer > 0) {
+        warnProgress = 1 - this.warningTimer / this.warningDuration;
+        if (!reducedMotion) {
+          shakeOffsetX = Math.sin(warnProgress * Math.PI * 6) * 6.5 * (1 - warnProgress);
+        }
+      }
+
       const effectiveScale = (reducedMotion ? (this.isSelected ? 1.04 : 1) : this.scale) + tapScaleOffset;
 
       ctx.save();
-      ctx.translate(this.x, this.y);
+      ctx.translate(this.x + shakeOffsetX, this.y);
       ctx.scale(effectiveScale, effectiveScale);
       ctx.globalAlpha = this.alpha;
 
       // 1. Subtle outer ambient glow (boosted subtly when selected)
       const haloRadius = r * (this.isSelected ? glowScale + 0.18 : glowScale);
       const halo = ctx.createRadialGradient(0, 0, r * 0.65, 0, 0, haloRadius);
-      halo.addColorStop(0, this.palette.glow);
+      halo.addColorStop(0, this.warningTimer > 0 ? "rgba(244, 63, 94, 0.36)" : this.palette.glow);
       halo.addColorStop(1, "transparent");
       ctx.fillStyle = halo;
       ctx.beginPath();
@@ -1198,8 +1345,18 @@
         ctx.restore();
       }
 
-      // 1c. Subtle luminous selection highlight ring
-      if (this.isSelected) {
+      // 1c. Warning ring for incorrect selection or subtle selection/hover ring
+      if (this.warningTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(251, 113, 133, ${(1 - warnProgress * 0.65) * 0.92})`;
+        ctx.lineWidth = 3;
+        ctx.shadowColor = "rgba(244, 63, 94, 0.7)";
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (this.isSelected) {
         const selectionPulse = reducedMotion ? 0 : Math.sin(this.elapsed * 4) * 1.2;
         ctx.save();
         ctx.strokeStyle = "rgba(248, 250, 252, 0.82)";
@@ -1426,9 +1583,10 @@
   }
 
   /**
-   * Phase 08 HTML5 Canvas Game Scene.
-   * Separates backdrop, bubble movement, wall collision resolution,
-   * circle-based sprite collision detection, and selection feedback cleanly.
+   * Phase 09 HTML5 Canvas Game Scene.
+   * Enforces the 1 -> 2 -> 3 -> 4 -> 5 popping sequence with positive burst
+   * animations, incorrect-selection warnings, HUD next-bubble updates, and
+   * click-locked level-completion state prepared for 5 levels.
    */
   class GameStageScene extends BaseScene {
     /**
@@ -1442,10 +1600,15 @@
       this.playBounds = this.createBounds(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
       this.wallCollider = new WallCollisionSystem(this.playBounds);
       this.spriteCollider = new SpriteCollisionSystem();
+      this.sequence = new SequenceManager(CONFIG.TOTAL_LEVELS, CONFIG.BUBBLE_COUNT);
+
       this.bubbles = [];
       this.selectedBubble = null;
       this.lastPointerType = "mouse";
       this.tapRipples = [];
+      this.popBursts = [];
+      this.statusBanner = null;
+      this.levelCompleteState = { active: false, elapsed: 0 };
 
       this.onCanvasTap = this.handlePointerTap.bind(this);
       this.onCanvasMove = this.handlePointerMove.bind(this);
@@ -1462,12 +1625,23 @@
     }
 
     enter() {
+      const levelNumber = this.engine.levels.currentLevelNumber;
+      this.sequence.reset(levelNumber);
+
       this.engine.hud.reset();
+      this.engine.hud.setLevel(this.sequence.currentLevel, this.sequence.totalLevels);
+      this.engine.hud.setNextBubble(this.sequence.nextExpectedNumber);
+
       this.selectedBubble = null;
       this.lastPointerType = "mouse";
       this.tapRipples = [];
+      this.popBursts = [];
+      this.statusBanner = null;
+      this.levelCompleteState = { active: false, elapsed: 0 };
+
       this.bubbles = this.spawner.spawnNumberedBubbles(CONFIG.BUBBLE_COUNT);
       this.wallCollider.resolveAll(this.bubbles);
+      this.engine.state = GameState.PLAYING;
 
       this.engine.input.setHandlers({
         onTap: this.onCanvasTap,
@@ -1481,6 +1655,9 @@
       this.handlePointerLeave();
       this.clearSelection();
       this.tapRipples = [];
+      this.popBursts = [];
+      this.statusBanner = null;
+      this.levelCompleteState = { active: false, elapsed: 0 };
     }
 
     /**
@@ -1503,17 +1680,64 @@
     }
 
     /**
-     * Highlights the selected bubble and triggers smooth click/touch feedback
-     * without interrupting continuous movement or popping yet.
+     * Spawns positive burst droplets, shockwave ring, and floating label on correct pop.
      * @param {Bubble} bubble
      */
-    selectBubble(bubble) {
-      if (this.selectedBubble && this.selectedBubble !== bubble) {
-        this.selectedBubble.setSelected(false);
+    spawnPopBurst(bubble) {
+      const particles = [];
+      const count = 14;
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2 + (Math.random() * 0.35 - 0.175);
+        const speed = 75 + Math.random() * 95;
+        particles.push({
+          x: bubble.x,
+          y: bubble.y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          radius: 2.5 + Math.random() * 3.5,
+          color: i % 2 === 0 ? bubble.palette.light : bubble.palette.base
+        });
       }
-      this.selectedBubble = bubble;
-      bubble.setSelected(true);
-      bubble.triggerTapFeedback();
+
+      this.popBursts.push({
+        x: bubble.x,
+        y: bubble.y,
+        label: `#${bubble.number} Popped!`,
+        ringColor: bubble.palette.rim,
+        glowColor: bubble.palette.glow,
+        startRadius: bubble.radius * 0.75,
+        endRadius: bubble.radius * 2.15,
+        age: 0,
+        duration: 0.55,
+        particles
+      });
+    }
+
+    /**
+     * Displays a temporary status or warning message banner on the canvas.
+     * @param {string} text
+     * @param {"warning" | "positive"} type
+     * @param {number} [duration=1.5]
+     */
+    showStatusBanner(text, type, duration = 1.5) {
+      this.statusBanner = {
+        text,
+        type,
+        age: 0,
+        duration
+      };
+    }
+
+    /**
+     * Transitions the stage into the locked level-completion state after all 5 pops.
+     */
+    triggerLevelComplete() {
+      this.sequence.lock();
+      this.handlePointerLeave();
+      this.clearSelection();
+      this.statusBanner = null;
+      this.engine.state = GameState.LEVEL_COMPLETE;
+      this.levelCompleteState = { active: true, elapsed: 0 };
     }
 
     /**
@@ -1534,21 +1758,47 @@
     }
 
     /**
-     * Reusable click/touch selection handler using circle-based collision detection.
-     * Clicks outside bubble boundaries do not register a bubble selection.
+     * Reusable click/touch handler enforcing the 1 -> 2 -> 3 -> 4 -> 5 popping order.
+     * Prevents additional clicks during level-completion transitions.
      * @param {{ x: number, y: number, inside: boolean }} point
      */
     handlePointerTap(point) {
-      if (!point || !point.inside) {
+      if (!point || !point.inside || this.sequence.locked || this.sequence.completed) {
         return;
       }
 
-      const selection = this.spriteCollider.detectSelection(point.x, point.y, this.bubbles);
-      if (selection) {
-        this.selectBubble(selection.bubble);
-        this.spawnTapRipple(point.x, point.y, selection.bubble.palette.rim);
-      } else {
+      const selection = this.spriteCollider.detectSelection(
+        point.x,
+        point.y,
+        this.bubbles,
+        this.sequence.expectedNumber
+      );
+
+      if (!selection) {
         this.clearSelection();
+        return;
+      }
+
+      const hitBubble = selection.bubble;
+      const result = this.sequence.attemptPop(hitBubble);
+
+      if (result.accepted) {
+        this.spawnPopBurst(hitBubble);
+        this.spawnTapRipple(point.x, point.y, hitBubble.palette.rim);
+        hitBubble.markPopped();
+        this.bubbles = this.bubbles.filter((bubble) => !bubble.popped && bubble.active);
+        this.clearSelection();
+
+        if (result.completed) {
+          this.engine.hud.setNextBubble("✓");
+          this.triggerLevelComplete();
+        } else {
+          this.engine.hud.setNextBubble(result.expected);
+          this.showStatusBanner(`Great! Pop #${result.expected} next`, "positive", 0.95);
+        }
+      } else {
+        hitBubble.triggerWarningFeedback();
+        this.showStatusBanner(`Wrong order! Pop bubble #${result.expected} next`, "warning", 1.55);
       }
     }
 
@@ -1558,6 +1808,11 @@
      * @param {number} y
      */
     refreshPointerHover(x, y) {
+      if (this.sequence.locked || this.sequence.completed) {
+        this.handlePointerLeave();
+        return;
+      }
+
       const hovered = this.findBubbleAt(x, y);
       for (let i = 0; i < this.bubbles.length; i++) {
         this.bubbles[i].setHovered(this.bubbles[i] === hovered);
@@ -1572,7 +1827,13 @@
      */
     handlePointerMove(point, pointerType) {
       this.lastPointerType = pointerType || "mouse";
-      if (!point || !point.inside || this.lastPointerType === "touch") {
+      if (
+        !point ||
+        !point.inside ||
+        this.lastPointerType === "touch" ||
+        this.sequence.locked ||
+        this.sequence.completed
+      ) {
         this.handlePointerLeave();
         return;
       }
@@ -1606,6 +1867,12 @@
       this.backdrop.update(dt);
       this.updateEntities(dt);
       this.updateTapRipples(dt);
+      this.updatePopBursts(dt);
+      this.updateStatusBanner(dt);
+
+      if (this.levelCompleteState.active) {
+        this.levelCompleteState.elapsed += dt;
+      }
     }
 
     /**
@@ -1619,7 +1886,11 @@
       }
       this.wallCollider.resolveAll(this.bubbles);
 
-      if (this.engine.input.pointer.active && this.lastPointerType !== "touch") {
+      if (
+        this.engine.input.pointer.active &&
+        this.lastPointerType !== "touch" &&
+        !this.sequence.locked
+      ) {
         this.refreshPointerHover(this.engine.input.pointer.x, this.engine.input.pointer.y);
       }
     }
@@ -1631,6 +1902,33 @@
         if (ripple.age >= ripple.duration) {
           this.tapRipples.splice(i, 1);
         }
+      }
+    }
+
+    updatePopBursts(dt) {
+      for (let i = this.popBursts.length - 1; i >= 0; i--) {
+        const burst = this.popBursts[i];
+        burst.age += dt;
+        for (let j = 0; j < burst.particles.length; j++) {
+          const p = burst.particles[j];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= Math.max(0, 1 - dt * 3.2);
+          p.vy *= Math.max(0, 1 - dt * 3.2);
+        }
+        if (burst.age >= burst.duration) {
+          this.popBursts.splice(i, 1);
+        }
+      }
+    }
+
+    updateStatusBanner(dt) {
+      if (!this.statusBanner) {
+        return;
+      }
+      this.statusBanner.age += dt;
+      if (this.statusBanner.age >= this.statusBanner.duration) {
+        this.statusBanner = null;
       }
     }
 
@@ -1646,11 +1944,18 @@
       // Layer 2: Subtle inner stage boundary frame
       this.renderStageFrame(ctx);
 
-      // Layer 3: Numbered Bubble Sprites (kept separate from main engine loop)
+      // Layer 3: Active Moving Bubble Sprites
       this.renderEntities(ctx, reducedMotion);
 
-      // Layer 4: Subtle click/touch coordinate feedback ripples
+      // Layer 4: Positive pop bursts, coordinate ripples & warning banner
+      this.renderPopBursts(ctx, reducedMotion);
       this.renderTapRipples(ctx, reducedMotion);
+      this.renderStatusBanner(ctx, reducedMotion);
+
+      // Layer 5: Level-completion state overlay (after all 5 bubbles popped)
+      if (this.levelCompleteState.active) {
+        this.renderLevelCompleteOverlay(ctx, reducedMotion);
+      }
     }
 
     /**
@@ -1662,6 +1967,59 @@
       for (let i = 0; i < this.bubbles.length; i++) {
         this.bubbles[i].draw(ctx, reducedMotion);
       }
+    }
+
+    renderPopBursts(ctx, reducedMotion) {
+      if (this.popBursts.length === 0) {
+        return;
+      }
+
+      ctx.save();
+      for (let i = 0; i < this.popBursts.length; i++) {
+        const burst = this.popBursts[i];
+        const progress = Math.min(burst.age / burst.duration, 1);
+        const alpha = 1 - progress;
+
+        // Expanding shockwave ring
+        const ringRadius =
+          burst.startRadius + (burst.endRadius - burst.startRadius) * (1 - Math.pow(1 - progress, 2));
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.strokeStyle = burst.ringColor;
+        ctx.lineWidth = 3 * (1 - progress * 0.6);
+        ctx.beginPath();
+        ctx.arc(burst.x, burst.y, ringRadius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // Droplet particles
+        if (!reducedMotion) {
+          for (let j = 0; j < burst.particles.length; j++) {
+            const p = burst.particles[j];
+            ctx.save();
+            ctx.globalAlpha = alpha * 0.9;
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.radius * (1 - progress * 0.45), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        // Positive floating callout
+        const floatY = burst.y - (reducedMotion ? 0 : progress * 24);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = '700 14px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
+        ctx.shadowColor = "rgba(4, 8, 20, 0.8)";
+        ctx.shadowBlur = 8;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(burst.label, burst.x, floatY);
+        ctx.restore();
+      }
+      ctx.restore();
     }
 
     renderTapRipples(ctx, reducedMotion) {
@@ -1683,6 +2041,151 @@
         ctx.stroke();
       }
       ctx.restore();
+    }
+
+    renderStatusBanner(ctx, reducedMotion) {
+      if (!this.statusBanner) {
+        return;
+      }
+
+      const { text, type, age, duration } = this.statusBanner;
+      const fadeIn = Math.min(age / 0.12, 1);
+      const fadeOut = Math.min((duration - age) / 0.25, 1);
+      const alpha = Math.max(0, Math.min(fadeIn, fadeOut));
+
+      const isWarning = type === "warning";
+      const shakeX =
+        isWarning && !reducedMotion && age < 0.35
+          ? Math.sin((age / 0.35) * Math.PI * 5) * 5 * (1 - age / 0.35)
+          : 0;
+
+      const boxW = Math.min(CONFIG.LOGICAL_WIDTH - 64, 340);
+      const boxH = 40;
+      const cx = CONFIG.LOGICAL_WIDTH / 2 + shakeX;
+      const cy = 54 + (reducedMotion ? 0 : (1 - fadeIn) * -6);
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      // Pill container
+      const x = cx - boxW / 2;
+      const y = cy - boxH / 2;
+      const r = boxH / 2;
+      this.traceRoundedRect(ctx, x, y, boxW, boxH, r);
+      ctx.fillStyle = isWarning ? "rgba(69, 10, 26, 0.88)" : "rgba(8, 47, 73, 0.84)";
+      ctx.fill();
+
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = isWarning ? "rgba(251, 113, 133, 0.72)" : "rgba(34, 211, 238, 0.58)";
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = '600 13px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = isWarning ? "#fecdd3" : "#cffafe";
+      ctx.fillText(text, cx, cy + 0.5);
+
+      ctx.restore();
+    }
+
+    /**
+     * Renders a clean Level Complete state card once all 5 bubbles are popped in order.
+     * @param {CanvasRenderingContext2D} ctx
+     * @param {boolean} reducedMotion
+     */
+    renderLevelCompleteOverlay(ctx, reducedMotion) {
+      const { LOGICAL_WIDTH: w, LOGICAL_HEIGHT: h, COLORS } = CONFIG;
+      const fade = reducedMotion ? 1 : Math.min(this.levelCompleteState.elapsed / 0.32, 1);
+
+      ctx.save();
+      ctx.globalAlpha = fade;
+
+      // Subtle dark glass scrim inside stage frame
+      ctx.fillStyle = "rgba(5, 9, 20, 0.68)";
+      ctx.fillRect(19, 19, w - 38, h - 38);
+
+      const cardW = 340;
+      const cardH = 220;
+      const cardX = (w - cardW) / 2;
+      const cardY = (h - cardH) / 2;
+
+      ctx.save();
+      ctx.shadowColor = "rgba(2, 6, 23, 0.75)";
+      ctx.shadowBlur = 28;
+      ctx.shadowOffsetY = 12;
+
+      this.traceRoundedRect(ctx, cardX, cardY, cardW, cardH, 22);
+      ctx.fillStyle = "rgba(13, 22, 46, 0.92)";
+      ctx.fill();
+      ctx.restore();
+
+      const borderGrad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
+      borderGrad.addColorStop(0, "rgba(34, 211, 238, 0.7)");
+      borderGrad.addColorStop(0.5, "rgba(96, 165, 250, 0.55)");
+      borderGrad.addColorStop(1, "rgba(168, 85, 247, 0.7)");
+      ctx.strokeStyle = borderGrad;
+      ctx.lineWidth = 2;
+      this.traceRoundedRect(ctx, cardX, cardY, cardW, cardH, 22);
+      ctx.stroke();
+
+      // Badge pill
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = '700 11px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = COLORS.cyan;
+      ctx.fillText(
+        `LEVEL ${this.sequence.currentLevel} OF ${this.sequence.totalLevels}`,
+        w / 2,
+        cardY + 42
+      );
+
+      // Main completion title
+      ctx.font = '800 26px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.fillText("SEQUENCE COMPLETE!", w / 2, cardY + 86);
+
+      // Summary line
+      ctx.font = '500 14px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = COLORS.textSecondary;
+      ctx.fillText("All 5 bubbles popped in perfect order", w / 2, cardY + 122);
+
+      // 5 completed level dots
+      const dotSpacing = 24;
+      const totalDotW = (CONFIG.TOTAL_LEVELS - 1) * dotSpacing;
+      for (let i = 0; i < CONFIG.TOTAL_LEVELS; i++) {
+        const dx = w / 2 - totalDotW / 2 + i * dotSpacing;
+        const dy = cardY + 158;
+        ctx.beginPath();
+        ctx.arc(dx, dy, 5, 0, Math.PI * 2);
+        ctx.fillStyle = i < this.sequence.currentLevel ? COLORS.cyan : "rgba(148, 163, 184, 0.28)";
+        ctx.fill();
+      }
+
+      ctx.font = '500 12px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = "rgba(148, 163, 184, 0.8)";
+      ctx.fillText("Use Back to Home to return or replay", w / 2, cardY + 190);
+
+      ctx.restore();
+    }
+
+    /**
+     * Cross-browser rounded rectangle path helper.
+     * @param {CanvasRenderingContext2D} ctx
+     * @param {number} x
+     * @param {number} y
+     * @param {number} width
+     * @param {number} height
+     * @param {number} radius
+     */
+    traceRoundedRect(ctx, x, y, width, height, radius) {
+      const r = Math.min(radius, width / 2, height / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + width, y, x + width, y + height, r);
+      ctx.arcTo(x + width, y + height, x, y + height, r);
+      ctx.arcTo(x, y + height, x, y, r);
+      ctx.arcTo(x, y, x + width, y, r);
+      ctx.closePath();
     }
 
     /**
@@ -1806,6 +2309,7 @@
      */
     start() {
       this.init();
+      this.state = GameState.READY;
       this.setScene(GameState.READY);
       this.resize();
       this.input.attach();
@@ -1816,7 +2320,6 @@
           this.resizeObserver = new ResizeObserver(this.handleResize);
           this.resizeObserver.observe(this.canvas);
         }
-        this.state = GameState.READY;
         this.lastTimestamp = performance.now();
         this.rafId = window.requestAnimationFrame(this.handleFrame);
       }
@@ -1999,6 +2502,7 @@
       config: CONFIG,
       Bubble,
       InputManager,
+      SequenceManager,
       WallCollisionSystem,
       SpriteCollisionSystem,
       engine,
