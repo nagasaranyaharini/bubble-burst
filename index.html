@@ -73,7 +73,7 @@
     </main>
 
     <footer class="landing-footer">
-      <p class="version-label">Version 0.18.0</p>
+      <p class="version-label">Version 0.19.0</p>
     </footer>
   </section>
 
@@ -322,8 +322,166 @@
       </main>
 
       <footer class="game-footer">
-        <p class="footer-note">Bubble Burst &bull; v0.18.0 &bull; 5-Level Arcade</p>
+        <p class="footer-note">Bubble Burst &bull; v0.19.0 &bull; 5-Level Arcade</p>
       </footer>
+    </div>
+  </section>
+
+  <!-- Game Over Screen Section (Phase 19) -->
+  <section id="game-over-screen" class="screen result-screen result-screen--gameover" aria-label="Game Over Screen" hidden>
+    <div class="result-shell">
+      <header class="result-topbar">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h2 class="brand-title">BUBBLE BURST</h2>
+        </div>
+
+        <div class="audio-controls" aria-label="Audio Controls">
+          <button
+            id="gameover-sfx-btn"
+            class="audio-toggle-btn audio-toggle-btn--compact"
+            type="button"
+            data-audio-toggle="sfx"
+            aria-pressed="true"
+            aria-label="Mute sound effects"
+            title="Toggle Sound Effects"
+          >
+            <span class="audio-btn-icon" aria-hidden="true">🔊</span>
+            <span class="audio-btn-label">SFX</span>
+          </button>
+          <button
+            id="gameover-music-btn"
+            class="audio-toggle-btn audio-toggle-btn--compact"
+            type="button"
+            data-audio-toggle="music"
+            aria-pressed="true"
+            aria-label="Mute background music"
+            title="Toggle Background Music"
+          >
+            <span class="audio-btn-icon" aria-hidden="true">🎵</span>
+            <span class="audio-btn-label">Music</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="result-card result-card--gameover" role="region" aria-labelledby="gameover-title">
+        <span class="result-badge result-badge--danger">ALL 3 LIVES LOST</span>
+        <h2 id="gameover-title" class="result-title">Game Over</h2>
+        <p id="gameover-message" class="result-message">
+          You ran out of lives! Ready to jump back in or try another unlocked level?
+        </p>
+
+        <div class="result-stats" aria-label="Game Over Summary">
+          <div class="result-stat">
+            <span class="result-stat-label">Final Score</span>
+            <span class="result-stat-value result-stat-value--accent" id="gameover-final-score">0</span>
+          </div>
+          <div class="result-stat">
+            <span class="result-stat-label">Completed Levels</span>
+            <span class="result-stat-value" id="gameover-completed-levels">0 / 5</span>
+          </div>
+          <div class="result-stat">
+            <span class="result-stat-label">Highest Score</span>
+            <span class="result-stat-value" id="gameover-best-score">0</span>
+            <span class="result-record-pill" id="gameover-new-record" hidden>New Best!</span>
+          </div>
+        </div>
+
+        <div class="result-actions" aria-label="Game Over Actions">
+          <button id="gameover-play-again-btn" class="levels-action-btn levels-action-btn--primary" type="button">
+            Play Again
+          </button>
+          <button id="gameover-restart-btn" class="levels-action-btn levels-action-btn--secondary" type="button">
+            Restart Run
+          </button>
+          <button id="gameover-levels-btn" class="result-link-btn" type="button">
+            Replay Levels
+          </button>
+          <button id="gameover-home-btn" class="result-link-btn" type="button">
+            Home
+          </button>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- Final Victory Screen Section (Phase 19) -->
+  <section id="victory-screen" class="screen result-screen result-screen--victory" aria-label="Final Victory Screen" hidden>
+    <canvas id="victory-particles-canvas" class="victory-particles-canvas" aria-hidden="true"></canvas>
+
+    <div class="result-shell">
+      <header class="result-topbar">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h2 class="brand-title">BUBBLE BURST</h2>
+        </div>
+
+        <div class="audio-controls" aria-label="Audio Controls">
+          <button
+            id="victory-sfx-btn"
+            class="audio-toggle-btn audio-toggle-btn--compact"
+            type="button"
+            data-audio-toggle="sfx"
+            aria-pressed="true"
+            aria-label="Mute sound effects"
+            title="Toggle Sound Effects"
+          >
+            <span class="audio-btn-icon" aria-hidden="true">🔊</span>
+            <span class="audio-btn-label">SFX</span>
+          </button>
+          <button
+            id="victory-music-btn"
+            class="audio-toggle-btn audio-toggle-btn--compact"
+            type="button"
+            data-audio-toggle="music"
+            aria-pressed="true"
+            aria-label="Mute background music"
+            title="Toggle Background Music"
+          >
+            <span class="audio-btn-icon" aria-hidden="true">🎵</span>
+            <span class="audio-btn-label">Music</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="result-card result-card--victory" role="region" aria-labelledby="victory-title">
+        <span class="result-badge result-badge--victory">ALL 5 LEVELS CONQUERED</span>
+        <h2 id="victory-title" class="result-title result-title--victory">Victory!</h2>
+        <p id="victory-message" class="result-message">
+          Incredible focus! You mastered every bubble sequence from Level 1 to Level 5.
+        </p>
+
+        <div class="result-stats" aria-label="Victory Summary">
+          <div class="result-stat">
+            <span class="result-stat-label">Final Score</span>
+            <span class="result-stat-value result-stat-value--victory" id="victory-final-score">0</span>
+          </div>
+          <div class="result-stat">
+            <span class="result-stat-label">Completed Levels</span>
+            <span class="result-stat-value" id="victory-completed-levels">5 / 5</span>
+          </div>
+          <div class="result-stat">
+            <span class="result-stat-label">Highest Score</span>
+            <span class="result-stat-value" id="victory-best-score">0</span>
+            <span class="result-record-pill" id="victory-new-record" hidden>New Record!</span>
+          </div>
+        </div>
+
+        <div class="result-actions" aria-label="Victory Actions">
+          <button id="victory-play-again-btn" class="levels-action-btn levels-action-btn--primary" type="button">
+            Play Again
+          </button>
+          <button id="victory-restart-btn" class="levels-action-btn levels-action-btn--secondary" type="button">
+            Restart Run
+          </button>
+          <button id="victory-levels-btn" class="result-link-btn" type="button">
+            Replay Levels
+          </button>
+          <button id="victory-home-btn" class="result-link-btn" type="button">
+            Home
+          </button>
+        </div>
+      </main>
     </div>
   </section>
 

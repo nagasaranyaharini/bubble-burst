@@ -1,10 +1,10 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 18: Sound Effects and Visual Feedback — centralized Web Audio API
- * SFX & looping arcade music, mute/unmute controls across screens, upgraded
- * particle bursts, error screen feedback, score delta animations, and
- * level-transition stage effects.
+ * Phase 19: Game Over & Final Victory Screens — animated score summaries,
+ * celebratory victory particles, Replay/Restart/Home navigation, strict
+ * separation between saved progress (localStorage) and current-run state,
+ * and duplicate-score-safe run resets.
  */
 
 (function () {
@@ -15,7 +15,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.18.0",
+    VERSION: "0.19.0",
     STORAGE_KEY: "bubble_burst_progress_v1",
     AUDIO_STORAGE_KEY: "bubble_burst_audio_v1",
     TOTAL_LEVELS: 5,
@@ -978,6 +978,14 @@
     }
 
     /**
+     * Returns true only when every playable level (1..5) is completed.
+     * @returns {boolean}
+     */
+    areAllLevelsCompleted() {
+      return this.completedLevels.size >= this.levels.length;
+    }
+
+    /**
      * Returns the lowest unlocked uncompleted level (or the highest unlocked level).
      * @returns {number}
      */
@@ -1059,6 +1067,26 @@
       } else {
         this.currentIndex = this.getNextPlayableLevel() - 1;
       }
+    }
+
+    /**
+     * Exports persistent unlock and completion progress separately from transient run state.
+     * @returns {{ unlockedLevels: number[], completedLevels: number[] }}
+     */
+    exportSavedProgress() {
+      return {
+        unlockedLevels: Array.from(this.unlockedLevels).sort((a, b) => a - b),
+        completedLevels: Array.from(this.completedLevels).sort((a, b) => a - b)
+      };
+    }
+
+    /**
+     * Restores persistent unlock and completion progress without carrying transient run state.
+     * @param {Record<string, unknown>} data
+     */
+    importSavedProgress(data) {
+      this.importState(data);
+      this.currentIndex = this.getNextPlayableLevel() - 1;
     }
 
     /**
@@ -1176,6 +1204,8 @@
 
       this.score = 0;
       this.highestScore = 0;
+      this.runBaselineBest = 0;
+      this.newRecordAchieved = false;
       this.levelScores = new Map();
       this.awardedPops = new Set();
       this.awardedBonuses = new Set();
@@ -1187,6 +1217,18 @@
 
     get bestScore() {
       return Math.max(this.highestScore, this.score);
+    }
+
+    get hasNewRecord() {
+      return this.newRecordAchieved;
+    }
+
+    /**
+     * Snapshots the saved high score at the start of a run to detect new records accurately.
+     */
+    setRunBaseline() {
+      this.runBaselineBest = this.highestScore;
+      this.newRecordAchieved = false;
     }
 
     /**
@@ -1266,6 +1308,9 @@
       const awarded = popPoints + bonusPoints;
       this.score += awarded;
       this.levelScores.set(clampedLevel, this.getLevelScore(clampedLevel) + awarded);
+      if (this.score > this.runBaselineBest) {
+        this.newRecordAchieved = true;
+      }
       this.updateHighScore();
 
       return {
@@ -1317,6 +1362,28 @@
     }
 
     /**
+     * Exports only persistent best score separately from current-run score.
+     * @returns {{ highestScore: number }}
+     */
+    exportSavedProgress() {
+      return {
+        highestScore: this.bestScore
+      };
+    }
+
+    /**
+     * Restores persistent highestScore while keeping current-run score isolated at 0.
+     * @param {Record<string, unknown>} data
+     */
+    importSavedProgress(data) {
+      this.resetAll();
+      if (data && typeof data === "object" && Number.isFinite(data.highestScore) && Number(data.highestScore) >= 0) {
+        this.highestScore = Number(data.highestScore);
+      }
+      this.setRunBaseline();
+    }
+
+    /**
      * Resets current run score while preserving highestScore.
      */
     reset() {
@@ -1324,6 +1391,7 @@
       this.levelScores.clear();
       this.awardedPops.clear();
       this.awardedBonuses.clear();
+      this.setRunBaseline();
     }
 
     /**
@@ -3092,6 +3160,7 @@
       this.levelTransition = null;
       this.levelCompleteState = { active: false, elapsed: 0 };
       this.completionDelayTimer = null;
+      this.gameOverDelayTimer = null;
       this.gameOverState = {
         active: false,
         elapsed: 0,
@@ -3116,7 +3185,9 @@
 
     enter() {
       window.clearTimeout(this.completionDelayTimer);
+      window.clearTimeout(this.gameOverDelayTimer);
       this.completionDelayTimer = null;
+      this.gameOverDelayTimer = null;
       if (this.engine.levelModal) {
         this.engine.levelModal.hide();
       }
@@ -3182,7 +3253,9 @@
 
     exit() {
       window.clearTimeout(this.completionDelayTimer);
+      window.clearTimeout(this.gameOverDelayTimer);
       this.completionDelayTimer = null;
+      this.gameOverDelayTimer = null;
       if (this.engine.levelModal) {
         this.engine.levelModal.hide();
       }
@@ -3325,10 +3398,10 @@
       this.engine.saveProgress();
 
       if (this.engine.audio) {
-        if (this.engine.levels.hasNextLevel()) {
-          this.engine.audio.playLevelComplete();
-        } else {
+        if (!this.engine.levels.hasNextLevel() && this.engine.levels.areAllLevelsCompleted()) {
           this.engine.audio.playFinalVictory();
+        } else {
+          this.engine.audio.playLevelComplete();
         }
       }
 
@@ -3363,17 +3436,28 @@
       this.clearSelection();
       this.statusBanner = null;
       this.engine.state = GameState.GAME_OVER;
+      this.engine.saveProgress();
       if (this.engine.audio) {
         this.engine.audio.setMusicActive(false);
         this.engine.audio.playGameOver();
       }
+      const failedLevel = this.sequence.currentLevel;
       this.gameOverState = {
         active: true,
         elapsed: 0,
         finalScore: this.engine.score.currentScore,
-        finalLevel: this.sequence.currentLevel,
+        finalLevel: failedLevel,
         mistakes: this.engine.lives.mistakeCount
       };
+
+      const delay = this.engine.prefersReducedMotion ? 0 : 620;
+      window.clearTimeout(this.gameOverDelayTimer);
+      this.gameOverDelayTimer = window.setTimeout(() => {
+        if (!this.gameOverState.active || this.engine.state !== GameState.GAME_OVER) {
+          return;
+        }
+        this.engine.notifyGameOver(failedLevel);
+      }, delay);
     }
 
     /**
@@ -3402,6 +3486,7 @@
       if (
         !point ||
         !point.inside ||
+        this.engine.state !== GameState.PLAYING ||
         this.sequence.locked ||
         this.sequence.completed ||
         this.engine.lives.isGameOver ||
@@ -4063,6 +4148,7 @@
       this.hud = hud;
       this.levelModal = levelModal;
       this.onProgressChange = null;
+      this.onGameOverCallback = null;
       this.onVictoryCallback = null;
       this.frameErrorTimer = null;
       this.input = new InputManager(canvas, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
@@ -4084,37 +4170,72 @@
     }
 
     /**
-     * Loads saved progression, unlocks, completed levels, and scores from storage.
+     * Loads saved progression (unlocked/completed levels & highestScore) from localStorage
+     * while keeping transient current-run state isolated and fresh at 0 score / 3 lives.
      */
     loadProgress() {
       const saved = this.storage.load();
       if (!saved) {
+        this.score.setRunBaseline();
         return;
       }
-      if (saved.levels && typeof saved.levels === "object") {
-        this.levels.importState(saved.levels);
+
+      if (saved.savedProgress && typeof saved.savedProgress === "object") {
+        this.levels.importSavedProgress(saved.savedProgress);
+        this.score.importSavedProgress(saved.savedProgress);
+      } else {
+        if (saved.levels && typeof saved.levels === "object") {
+          this.levels.importSavedProgress(saved.levels);
+        }
+        if (saved.score && typeof saved.score === "object") {
+          this.score.importSavedProgress(saved.score);
+        }
       }
-      if (saved.score && typeof saved.score === "object") {
-        this.score.importState(saved.score);
-      }
-      const savedLives = Number(saved.lives);
-      if (Number.isInteger(savedLives) && savedLives >= 1 && savedLives <= CONFIG.DEFAULT_LIVES) {
-        this.lives.remainingLives = savedLives;
+
+      this.lives.reset();
+    }
+
+    /**
+     * Persists only long-term unlocked/completed levels and highest score,
+     * keeping transient current-run score, lives, and pop keys separate.
+     */
+    saveProgress() {
+      this.score.updateHighScore();
+      const levelProgress = this.levels.exportSavedProgress();
+      const scoreProgress = this.score.exportSavedProgress();
+      this.storage.save({
+        savedProgress: {
+          unlockedLevels: levelProgress.unlockedLevels,
+          completedLevels: levelProgress.completedLevels,
+          highestScore: scoreProgress.highestScore
+        }
+      });
+      if (typeof this.onProgressChange === "function") {
+        this.onProgressChange();
       }
     }
 
     /**
-     * Persists current unlocks, completions, scores, and lives safely.
+     * Builds a snapshot summary for Game Over or Final Victory screens.
+     * @param {number} [levelNumber=this.levels.currentLevelNumber]
      */
-    saveProgress() {
-      this.score.updateHighScore();
-      this.storage.save({
-        levels: this.levels.exportState(),
-        score: this.score.exportState(),
-        lives: this.lives.currentLives
-      });
-      if (typeof this.onProgressChange === "function") {
-        this.onProgressChange();
+    getResultSummary(levelNumber = this.levels.currentLevelNumber) {
+      return {
+        finalScore: this.score.currentScore,
+        completedLevels: this.levels.getCompletedCount(),
+        totalLevels: this.levels.totalLevels,
+        highestScore: this.score.bestScore,
+        levelNumber,
+        isNewRecord: this.score.hasNewRecord && this.score.currentScore > 0
+      };
+    }
+
+    /**
+     * @param {number} levelNumber
+     */
+    notifyGameOver(levelNumber) {
+      if (typeof this.onGameOverCallback === "function") {
+        this.onGameOverCallback(this.getResultSummary(levelNumber));
       }
     }
 
@@ -4247,8 +4368,41 @@
     }
 
     /**
+     * Resets ONLY the current run (score = 0, lives = 3, Level 1) without erasing
+     * saved highest score or unlocked/completed level progress.
+     * @param {boolean} [autoStart=true]
+     */
+    restartCurrentRun(autoStart = true) {
+      this.isTransitioningLevel = false;
+      if (this.levelModal) {
+        this.levelModal.hide();
+      }
+      this.levels.selectLevel(1);
+      this.score.reset();
+      this.lives.reset();
+      this.hud.reset();
+      if (autoStart) {
+        this.start();
+      }
+    }
+
+    /**
+     * Replays a specific unlocked level after Game Over with 3 fresh lives
+     * and cleared deduplication keys for that level to prevent duplicate scoring.
+     * @param {number} [levelNumber=this.levels.currentLevelNumber]
+     * @returns {boolean}
+     */
+    replayLevelClean(levelNumber = this.levels.currentLevelNumber) {
+      if (!this.levels.isLevelUnlocked(levelNumber)) {
+        return false;
+      }
+      this.lives.reset();
+      return this.playLevel(levelNumber);
+    }
+
+    /**
      * Unlocks and transitions to the next level when Continue is clicked,
-     * or returns to Level Selection after Level 5 Victory.
+     * or opens Final Victory ONLY when all 5 levels are completed.
      */
     prepareNextLevel() {
       if (this.isTransitioningLevel || this.state !== GameState.LEVEL_COMPLETE) {
@@ -4257,17 +4411,20 @@
       this.isTransitioningLevel = true;
 
       if (!this.levels.hasNextLevel()) {
+        const allCompleted = this.levels.areAllLevelsCompleted();
         this.state = GameState.VICTORY;
         this.saveProgress();
         this.isTransitioningLevel = false;
         if (typeof this.onVictoryCallback === "function") {
-          this.onVictoryCallback();
+          this.onVictoryCallback(this.getResultSummary(this.levels.currentLevelNumber), allCompleted);
           return;
         }
         if (this.levelModal) {
           this.levelModal.setTransitioningState(
-            "Victory Claimed!",
-            "All 5 levels conquered! Check your updated progress in Level Selection."
+            allCompleted ? "Victory Claimed!" : "Level 5 Complete!",
+            allCompleted
+              ? "All 5 levels conquered!"
+              : "Complete all 5 levels to unlock Final Victory."
           );
         }
         return;
@@ -4714,35 +4871,359 @@
   }
 
   /**
-   * Coordinates UI screen transitions between Landing, Level Selection, and Game screens.
+   * Celebratory particle renderer shown on the Final Victory screen.
+   */
+  class VictoryParticlesEffect {
+    /**
+     * @param {HTMLCanvasElement | null} canvas
+     * @param {() => boolean} prefersReducedMotionFn
+     */
+    constructor(canvas, prefersReducedMotionFn) {
+      this.canvas = canvas;
+      this.ctx = canvas ? canvas.getContext("2d") : null;
+      this.prefersReducedMotionFn = prefersReducedMotionFn;
+      this.particles = [];
+      this.rafId = null;
+      this.lastTime = 0;
+      this.width = 0;
+      this.height = 0;
+      this.palette = Object.freeze(["#22d3ee", "#a855f7", "#ec4899", "#34d399", "#fbbf24", "#ffffff"]);
+
+      this.handleResize = this.resize.bind(this);
+      this.handleFrame = this.tick.bind(this);
+    }
+
+    resize() {
+      if (!this.canvas || !this.ctx) {
+        return;
+      }
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(window.innerWidth || 480, 320);
+      const h = Math.max(window.innerHeight || 720, 480);
+      this.width = w;
+      this.height = h;
+      this.canvas.width = Math.round(w * dpr);
+      this.canvas.height = Math.round(h * dpr);
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    seedParticles() {
+      this.particles = [];
+      const count = 48;
+      for (let i = 0; i < count; i++) {
+        this.particles.push({
+          x: Math.random() * this.width,
+          y: Math.random() * this.height,
+          vx: (Math.random() - 0.5) * 42,
+          vy: -24 - Math.random() * 52,
+          size: 3 + Math.random() * 5,
+          kind: i % 3 === 0 ? "confetti" : i % 2 === 0 ? "bubble" : "spark",
+          color: this.palette[i % this.palette.length],
+          alpha: 0.45 + Math.random() * 0.45,
+          spin: Math.random() * Math.PI * 2,
+          spinSpeed: (Math.random() - 0.5) * 3.6
+        });
+      }
+    }
+
+    start() {
+      if (!this.canvas || !this.ctx) {
+        return;
+      }
+      this.stop();
+      this.resize();
+      this.seedParticles();
+
+      if (this.prefersReducedMotionFn()) {
+        this.render();
+        return;
+      }
+
+      window.addEventListener("resize", this.handleResize);
+      this.lastTime = performance.now();
+      this.rafId = window.requestAnimationFrame(this.handleFrame);
+    }
+
+    stop() {
+      if (this.rafId !== null) {
+        window.cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      window.removeEventListener("resize", this.handleResize);
+      if (this.ctx && this.width > 0 && this.height > 0) {
+        this.ctx.clearRect(0, 0, this.width, this.height);
+      }
+    }
+
+    tick(timestamp) {
+      const dt = Math.min(Math.max((timestamp - this.lastTime) / 1000, 0), 0.05);
+      this.lastTime = timestamp;
+
+      for (let i = 0; i < this.particles.length; i++) {
+        const p = this.particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.spin += p.spinSpeed * dt;
+
+        if (p.y < -20) {
+          p.y = this.height + 18;
+          p.x = Math.random() * this.width;
+        }
+        if (p.x < -20) {
+          p.x = this.width + 18;
+        } else if (p.x > this.width + 20) {
+          p.x = -18;
+        }
+      }
+
+      this.render();
+      this.rafId = window.requestAnimationFrame(this.handleFrame);
+    }
+
+    render() {
+      if (!this.ctx) {
+        return;
+      }
+      this.ctx.clearRect(0, 0, this.width, this.height);
+      for (let i = 0; i < this.particles.length; i++) {
+        const p = this.particles[i];
+        this.ctx.save();
+        this.ctx.globalAlpha = p.alpha;
+        this.ctx.translate(p.x, p.y);
+        this.ctx.rotate(p.spin);
+
+        if (p.kind === "bubble") {
+          this.ctx.strokeStyle = p.color;
+          this.ctx.lineWidth = 1.6;
+          this.ctx.beginPath();
+          this.ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+          this.ctx.stroke();
+        } else if (p.kind === "confetti") {
+          this.ctx.fillStyle = p.color;
+          this.ctx.fillRect(-p.size * 0.7, -p.size * 0.38, p.size * 1.4, p.size * 0.76);
+        } else {
+          this.ctx.fillStyle = p.color;
+          this.ctx.beginPath();
+          this.ctx.arc(0, 0, p.size * 0.65, 0, Math.PI * 2);
+          this.ctx.fill();
+        }
+        this.ctx.restore();
+      }
+    }
+  }
+
+  /**
+   * Controls Game Over and Final Victory screens, animated score counters,
+   * celebration particles, and Play Again / Restart / Replay Levels / Home buttons.
+   */
+  class ResultScreenController {
+    /**
+     * @param {object} options
+     */
+    constructor({
+      engine,
+      gameOverEls,
+      victoryEls,
+      victoryParticles,
+      onPlayAgainLevel,
+      onRestartRunToGame,
+      onRestartRunToLevels,
+      onOpenLevels,
+      onGoHome
+    }) {
+      this.engine = engine;
+      this.gameOverEls = gameOverEls;
+      this.victoryEls = victoryEls;
+      this.victoryParticles = victoryParticles;
+      this.onPlayAgainLevel = onPlayAgainLevel;
+      this.onRestartRunToGame = onRestartRunToGame;
+      this.onRestartRunToLevels = onRestartRunToLevels;
+      this.onOpenLevels = onOpenLevels;
+      this.onGoHome = onGoHome;
+
+      this.lastFailedLevel = 1;
+      this.counterRafs = [];
+    }
+
+    bindEvents() {
+      const go = this.gameOverEls;
+      if (go.playAgainBtn) {
+        go.playAgainBtn.addEventListener("click", () => {
+          this.stopAnimations();
+          this.onPlayAgainLevel(this.lastFailedLevel);
+        });
+      }
+      if (go.restartBtn) {
+        go.restartBtn.addEventListener("click", () => {
+          this.stopAnimations();
+          this.onRestartRunToGame();
+        });
+      }
+      if (go.levelsBtn) {
+        go.levelsBtn.addEventListener("click", () => {
+          this.stopAnimations();
+          this.onOpenLevels();
+        });
+      }
+      if (go.homeBtn) {
+        go.homeBtn.addEventListener("click", () => {
+          this.stopAnimations();
+          this.onGoHome();
+        });
+      }
+
+      const vic = this.victoryEls;
+      if (vic.playAgainBtn) {
+        vic.playAgainBtn.addEventListener("click", () => {
+          this.stopAnimations();
+          this.onRestartRunToGame();
+        });
+      }
+      if (vic.restartBtn) {
+        vic.restartBtn.addEventListener("click", () => {
+          this.stopAnimations();
+          this.onRestartRunToLevels();
+        });
+      }
+      if (vic.levelsBtn) {
+        vic.levelsBtn.addEventListener("click", () => {
+          this.stopAnimations();
+          this.onOpenLevels();
+        });
+      }
+      if (vic.homeBtn) {
+        vic.homeBtn.addEventListener("click", () => {
+          this.stopAnimations();
+          this.onGoHome();
+        });
+      }
+    }
+
+    stopAnimations() {
+      for (let i = 0; i < this.counterRafs.length; i++) {
+        window.cancelAnimationFrame(this.counterRafs[i]);
+      }
+      this.counterRafs = [];
+      if (this.victoryParticles) {
+        this.victoryParticles.stop();
+      }
+    }
+
+    /**
+     * Smooth ease-out count-up animation for result screen score readouts.
+     * @param {HTMLElement | null} el
+     * @param {number} target
+     * @param {number} [durationMs=720]
+     */
+    animateCounter(el, target, durationMs = 720) {
+      if (!el) {
+        return;
+      }
+      const finalValue = Math.max(0, Math.round(Number(target) || 0));
+      if (this.engine.prefersReducedMotion || finalValue === 0) {
+        el.textContent = String(finalValue);
+        return;
+      }
+
+      const start = performance.now();
+      const step = (now) => {
+        const t = Math.min((now - start) / durationMs, 1);
+        const eased = 1 - Math.pow(1 - t, 3);
+        el.textContent = String(Math.round(finalValue * eased));
+        if (t < 1) {
+          const id = window.requestAnimationFrame(step);
+          this.counterRafs.push(id);
+        }
+      };
+      const id = window.requestAnimationFrame(step);
+      this.counterRafs.push(id);
+    }
+
+    /**
+     * Populates and animates the Game Over screen summary.
+     * @param {object} summary
+     */
+    prepareGameOver(summary) {
+      this.stopAnimations();
+      this.lastFailedLevel = summary.levelNumber || 1;
+      const go = this.gameOverEls;
+
+      if (go.messageEl) {
+        go.messageEl.textContent = `Out of lives on Level ${this.lastFailedLevel}! Ready to try again or pick any unlocked level?`;
+      }
+      if (go.completedEl) {
+        go.completedEl.textContent = `${summary.completedLevels} / ${summary.totalLevels}`;
+      }
+      if (go.newRecordEl) {
+        go.newRecordEl.hidden = !summary.isNewRecord;
+      }
+      if (go.playAgainBtn) {
+        go.playAgainBtn.textContent = `Play Again (Level ${this.lastFailedLevel})`;
+      }
+
+      this.animateCounter(go.finalScoreEl, summary.finalScore, 680);
+      this.animateCounter(go.bestScoreEl, summary.highestScore, 760);
+    }
+
+    /**
+     * Populates and animates the Final Victory screen + celebratory particles.
+     * @param {object} summary
+     */
+    prepareVictory(summary) {
+      this.stopAnimations();
+      const vic = this.victoryEls;
+
+      if (vic.messageEl) {
+        vic.messageEl.textContent = summary.isNewRecord
+          ? "Phenomenal run! You conquered all 5 levels and set a brand-new Highest Score!"
+          : "Incredible focus! You conquered every bubble sequence across all 5 levels!";
+      }
+      if (vic.completedEl) {
+        vic.completedEl.textContent = `${summary.completedLevels} / ${summary.totalLevels}`;
+      }
+      if (vic.newRecordEl) {
+        vic.newRecordEl.hidden = !summary.isNewRecord;
+      }
+
+      this.animateCounter(vic.finalScoreEl, summary.finalScore, 800);
+      this.animateCounter(vic.bestScoreEl, summary.highestScore, 880);
+
+      if (this.victoryParticles) {
+        this.victoryParticles.start();
+      }
+    }
+  }
+
+  /**
+   * Coordinates UI screen transitions across Landing, Level Selection, Game,
+   * Game Over, and Final Victory screens.
    */
   class ScreenController {
     /**
      * @param {object} options
-     * @param {HTMLElement} options.landingScreen
-     * @param {HTMLElement} options.levelSelectScreen
-     * @param {HTMLElement} options.gameScreen
-     * @param {HTMLButtonElement} options.playButton
-     * @param {HTMLButtonElement | null} options.backButton
-     * @param {GameEngine} options.engine
-     * @param {LevelSelectController} options.levelSelect
      */
     constructor({
       landingScreen,
       levelSelectScreen,
       gameScreen,
+      gameOverScreen,
+      victoryScreen,
       playButton,
       backButton,
       engine,
-      levelSelect
+      levelSelect,
+      results
     }) {
       this.landingScreen = landingScreen;
       this.levelSelectScreen = levelSelectScreen;
       this.gameScreen = gameScreen;
+      this.gameOverScreen = gameOverScreen;
+      this.victoryScreen = victoryScreen;
       this.playButton = playButton;
       this.backButton = backButton;
       this.engine = engine;
       this.levelSelect = levelSelect;
+      this.results = results;
 
       this.currentScreen = "landing";
       this.isTransitioning = false;
@@ -4770,11 +5251,17 @@
       if (screenName === "levelSelect") {
         return this.levelSelectScreen;
       }
+      if (screenName === "gameOver") {
+        return this.gameOverScreen;
+      }
+      if (screenName === "victory") {
+        return this.victoryScreen;
+      }
       return this.landingScreen;
     }
 
     /**
-     * Transitions smoothly to the Level Selection screen from Landing or Game.
+     * Transitions smoothly to the Level Selection screen from any active screen.
      */
     showLevelSelectScreen() {
       if (this.currentScreen === "levelSelect" || this.isTransitioning) {
@@ -4784,6 +5271,9 @@
       const outgoing = this.getScreenElement(this.currentScreen);
       if (this.currentScreen === "game") {
         this.engine.stop();
+      }
+      if (this.results) {
+        this.results.stopAnimations();
       }
       if (this.engine.audio) {
         this.engine.audio.setMusicActive(true);
@@ -4808,6 +5298,9 @@
         return;
       }
 
+      if (this.results) {
+        this.results.stopAnimations();
+      }
       const outgoing = this.getScreenElement(this.currentScreen);
       this.transitionTo(outgoing, this.gameScreen, "game", () => {
         this.engine.playLevel(levelNumber);
@@ -4815,7 +5308,85 @@
     }
 
     /**
-     * Transitions smoothly back to the Landing Screen while preserving progression.
+     * Replays a level cleanly from Game Over with 3 fresh lives.
+     * @param {number} levelNumber
+     */
+    playAgainFromGameOver(levelNumber) {
+      if (this.isTransitioning) {
+        return;
+      }
+      const outgoing = this.getScreenElement(this.currentScreen);
+      this.transitionTo(outgoing, this.gameScreen, "game", () => {
+        this.engine.replayLevelClean(levelNumber);
+      });
+    }
+
+    /**
+     * Resets the current run cleanly (score = 0, lives = 3, Level 1) without erasing
+     * saved progress, and starts Level 1 or returns to Level Selection.
+     * @param {boolean} [openLevelsScreen=false]
+     */
+    restartRunFromResult(openLevelsScreen = false) {
+      if (this.isTransitioning) {
+        return;
+      }
+      const outgoing = this.getScreenElement(this.currentScreen);
+      if (openLevelsScreen) {
+        this.engine.restartCurrentRun(false);
+        if (this.engine.audio) {
+          this.engine.audio.setMusicActive(true);
+        }
+        this.transitionTo(outgoing, this.levelSelectScreen, "levelSelect", () => {
+          this.levelSelect.selectedLevelNumber = 1;
+          this.levelSelect.render();
+        });
+      } else {
+        this.transitionTo(outgoing, this.gameScreen, "game", () => {
+          this.engine.restartCurrentRun(true);
+        });
+      }
+    }
+
+    /**
+     * Transitions from Gameplay to the Game Over result screen.
+     * @param {object} summary
+     */
+    showGameOverScreen(summary) {
+      if (this.currentScreen === "gameOver" || this.isTransitioning || !this.gameOverScreen) {
+        return;
+      }
+      const outgoing = this.getScreenElement(this.currentScreen);
+      if (this.currentScreen === "game") {
+        this.engine.stop();
+      }
+      this.transitionTo(outgoing, this.gameOverScreen, "gameOver", () => {
+        if (this.results) {
+          this.results.prepareGameOver(summary);
+        }
+      });
+    }
+
+    /**
+     * Transitions from Gameplay to the Final Victory screen after all 5 levels complete.
+     * @param {object} summary
+     */
+    showVictoryScreen(summary) {
+      if (this.currentScreen === "victory" || this.isTransitioning || !this.victoryScreen) {
+        return;
+      }
+      const outgoing = this.getScreenElement(this.currentScreen);
+      if (this.currentScreen === "game") {
+        this.engine.stop();
+      }
+      this.transitionTo(outgoing, this.victoryScreen, "victory", () => {
+        if (this.results) {
+          this.results.prepareVictory(summary);
+        }
+      });
+    }
+
+    /**
+     * Transitions smoothly back to the Landing Screen while preserving saved progression.
      */
     showLandingScreen() {
       if (this.currentScreen === "landing" || this.isTransitioning) {
@@ -4825,6 +5396,9 @@
       const outgoing = this.getScreenElement(this.currentScreen);
       if (this.currentScreen === "game") {
         this.engine.stop();
+      }
+      if (this.results) {
+        this.results.stopAnimations();
       }
       if (this.engine.audio) {
         this.engine.audio.setMusicActive(false);
@@ -4836,7 +5410,7 @@
      * Handles accessible fade transitions between two separate UI sections.
      * @param {HTMLElement} outgoing
      * @param {HTMLElement} incoming
-     * @param {"landing" | "levelSelect" | "game"} targetName
+     * @param {"landing" | "levelSelect" | "game" | "gameOver" | "victory"} targetName
      * @param {() => void} [onReveal]
      */
     transitionTo(outgoing, incoming, targetName, onReveal) {
@@ -4872,6 +5446,8 @@
     const landingScreen = document.getElementById("landing-screen");
     const levelSelectScreen = document.getElementById("level-select-screen");
     const gameScreen = document.getElementById("game-screen");
+    const gameOverScreen = document.getElementById("game-over-screen");
+    const victoryScreen = document.getElementById("victory-screen");
     const playButton = document.getElementById("play-now-btn");
     const backButton = document.getElementById("back-to-home-btn");
     const canvas = document.getElementById("game-canvas");
@@ -4882,6 +5458,8 @@
       !(landingScreen instanceof HTMLElement) ||
       !(levelSelectScreen instanceof HTMLElement) ||
       !(gameScreen instanceof HTMLElement) ||
+      !(gameOverScreen instanceof HTMLElement) ||
+      !(victoryScreen instanceof HTMLElement) ||
       !(playButton instanceof HTMLButtonElement) ||
       !(cardsGridEl instanceof HTMLElement) ||
       !(canvas instanceof HTMLCanvasElement)
@@ -4951,11 +5529,79 @@
     levelSelect.bindEvents();
     levelSelect.render();
 
+    const victoryParticles = new VictoryParticlesEffect(
+      document.getElementById("victory-particles-canvas"),
+      () => engine.prefersReducedMotion
+    );
+
+    const results = new ResultScreenController({
+      engine,
+      gameOverEls: {
+        messageEl: document.getElementById("gameover-message"),
+        finalScoreEl: document.getElementById("gameover-final-score"),
+        completedEl: document.getElementById("gameover-completed-levels"),
+        bestScoreEl: document.getElementById("gameover-best-score"),
+        newRecordEl: document.getElementById("gameover-new-record"),
+        playAgainBtn: document.getElementById("gameover-play-again-btn"),
+        restartBtn: document.getElementById("gameover-restart-btn"),
+        levelsBtn: document.getElementById("gameover-levels-btn"),
+        homeBtn: document.getElementById("gameover-home-btn")
+      },
+      victoryEls: {
+        messageEl: document.getElementById("victory-message"),
+        finalScoreEl: document.getElementById("victory-final-score"),
+        completedEl: document.getElementById("victory-completed-levels"),
+        bestScoreEl: document.getElementById("victory-best-score"),
+        newRecordEl: document.getElementById("victory-new-record"),
+        playAgainBtn: document.getElementById("victory-play-again-btn"),
+        restartBtn: document.getElementById("victory-restart-btn"),
+        levelsBtn: document.getElementById("victory-levels-btn"),
+        homeBtn: document.getElementById("victory-home-btn")
+      },
+      victoryParticles,
+      onPlayAgainLevel: (levelNumber) => {
+        if (screens) {
+          screens.playAgainFromGameOver(levelNumber);
+        }
+      },
+      onRestartRunToGame: () => {
+        if (screens) {
+          screens.restartRunFromResult(false);
+        }
+      },
+      onRestartRunToLevels: () => {
+        if (screens) {
+          screens.restartRunFromResult(true);
+        }
+      },
+      onOpenLevels: () => {
+        if (screens) {
+          screens.showLevelSelectScreen();
+        }
+      },
+      onGoHome: () => {
+        if (screens) {
+          screens.showLandingScreen();
+        }
+      }
+    });
+    results.bindEvents();
+
     engine.onProgressChange = () => {
       levelSelect.render();
     };
-    engine.onVictoryCallback = () => {
+    engine.onGameOverCallback = (summary) => {
       if (screens) {
+        screens.showGameOverScreen(summary);
+      }
+    };
+    engine.onVictoryCallback = (summary, allCompleted) => {
+      if (!screens) {
+        return;
+      }
+      if (allCompleted) {
+        screens.showVictoryScreen(summary);
+      } else {
         screens.showLevelSelectScreen();
       }
     };
@@ -4964,10 +5610,13 @@
       landingScreen,
       levelSelectScreen,
       gameScreen,
+      gameOverScreen,
+      victoryScreen,
       playButton,
       backButton: backButton instanceof HTMLButtonElement ? backButton : null,
       engine,
-      levelSelect
+      levelSelect,
+      results
     });
     screens.bindEvents();
 
@@ -4983,6 +5632,8 @@
       LivesManager,
       LevelSelectController,
       LevelCompleteModal,
+      ResultScreenController,
+      VictoryParticlesEffect,
       WallCollisionSystem,
       SpriteCollisionSystem,
       audio,
@@ -4990,6 +5641,7 @@
       hud,
       levelModal,
       levelSelect,
+      results,
       screens
     });
   }
