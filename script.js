@@ -1,8 +1,8 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 05: Smooth continuous bubble movement animation with independent
- * horizontal/vertical velocities and reliable canvas boundary containment.
+ * Phase 06: Reusable wall collision detection system with radius-aware
+ * 4-edge reflection, anti-sticking clamping, and responsive resize handling.
  */
 
 (function () {
@@ -13,7 +13,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.5.0",
+    VERSION: "0.6.0",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
     LOGICAL_WIDTH: 480,
@@ -632,10 +632,109 @@
 
     enter() {}
     exit() {}
+    /** @param {number} _width @param {number} _height */
+    onResize(_width, _height) {}
     /** @param {number} _dt */
     update(_dt) {}
     /** @param {CanvasRenderingContext2D} _ctx */
     render(_ctx) {}
+  }
+
+  /**
+   * Reusable boundary collision detector and resolver for circular entities.
+   * Kept completely separate from rendering and entity drawing code.
+   */
+  class WallCollisionSystem {
+    /**
+     * @param {{ left: number, top: number, right: number, bottom: number }} bounds
+     */
+    constructor(bounds) {
+      this.bounds = {
+        left: bounds.left,
+        top: bounds.top,
+        right: bounds.right,
+        bottom: bounds.bottom
+      };
+    }
+
+    /**
+     * Updates active collision bounds (e.g., after viewport or canvas resize).
+     * @param {{ left: number, top: number, right: number, bottom: number }} bounds
+     */
+    setBounds(bounds) {
+      this.bounds.left = bounds.left;
+      this.bounds.top = bounds.top;
+      this.bounds.right = bounds.right;
+      this.bounds.bottom = bounds.bottom;
+    }
+
+    /**
+     * Detects and resolves collisions against left, right, top, and bottom edges
+     * using each entity's radius. Reverses the colliding axis velocity cleanly
+     * without shaking, clipping, or getting stuck at edges.
+     * @param {Bubble} entity
+     * @returns {{ hitLeft: boolean, hitRight: boolean, hitTop: boolean, hitBottom: boolean, collided: boolean }}
+     */
+    resolveEntity(entity) {
+      const result = {
+        hitLeft: false,
+        hitRight: false,
+        hitTop: false,
+        hitBottom: false,
+        collided: false
+      };
+
+      if (!entity || !entity.active || entity.popped) {
+        return result;
+      }
+
+      const r = entity.radius;
+      const minX = this.bounds.left + r;
+      const maxX = this.bounds.right - r;
+      const minY = this.bounds.top + r;
+      const maxY = this.bounds.bottom - r;
+
+      if (minX >= maxX) {
+        entity.x = (this.bounds.left + this.bounds.right) / 2;
+      } else if (entity.x < minX || (entity.x === minX && entity.vx < 0)) {
+        const overshoot = Math.max(0, minX - entity.x);
+        entity.x = Math.min(minX + overshoot, maxX);
+        entity.vx = entity.vx === 0 ? 24 : Math.abs(entity.vx);
+        result.hitLeft = true;
+      } else if (entity.x > maxX || (entity.x === maxX && entity.vx > 0)) {
+        const overshoot = Math.max(0, entity.x - maxX);
+        entity.x = Math.max(maxX - overshoot, minX);
+        entity.vx = entity.vx === 0 ? -24 : -Math.abs(entity.vx);
+        result.hitRight = true;
+      }
+
+      if (minY >= maxY) {
+        entity.y = (this.bounds.top + this.bounds.bottom) / 2;
+      } else if (entity.y < minY || (entity.y === minY && entity.vy < 0)) {
+        const overshoot = Math.max(0, minY - entity.y);
+        entity.y = Math.min(minY + overshoot, maxY);
+        entity.vy = entity.vy === 0 ? 24 : Math.abs(entity.vy);
+        result.hitTop = true;
+      } else if (entity.y > maxY || (entity.y === maxY && entity.vy > 0)) {
+        const overshoot = Math.max(0, entity.y - maxY);
+        entity.y = Math.max(maxY - overshoot, minY);
+        entity.vy = entity.vy === 0 ? -24 : -Math.abs(entity.vy);
+        result.hitBottom = true;
+      }
+
+      result.collided = result.hitLeft || result.hitRight || result.hitTop || result.hitBottom;
+      return result;
+    }
+
+    /**
+     * Resolves boundary collisions for all active circular entities.
+     * @param {Bubble[]} entities
+     */
+    resolveAll(entities) {
+      for (let i = 0; i < entities.length; i++) {
+        this.resolveEntity(entities[i]);
+      }
+    }
   }
 
   /**
@@ -698,53 +797,17 @@
     }
 
     /**
-     * Advances bubble position smoothly using delta time and keeps it inside bounds.
+     * Advances bubble position smoothly using delta time.
+     * Boundary collision detection is handled separately by WallCollisionSystem.
      * @param {number} dt
-     * @param {{ left: number, top: number, right: number, bottom: number }} [bounds]
      */
-    update(dt, bounds) {
+    update(dt) {
       if (!this.active || this.popped) {
         return;
       }
       this.elapsed += dt;
       this.x += this.vx * dt;
       this.y += this.vy * dt;
-
-      if (bounds) {
-        this.constrainToBounds(bounds);
-      }
-    }
-
-    /**
-     * Reflects velocity cleanly and clamps position inside safe playfield edges
-     * so bubbles never clip or get stuck along boundaries.
-     * @param {{ left: number, top: number, right: number, bottom: number }} bounds
-     */
-    constrainToBounds(bounds) {
-      const minX = bounds.left + this.radius;
-      const maxX = bounds.right - this.radius;
-      const minY = bounds.top + this.radius;
-      const maxY = bounds.bottom - this.radius;
-
-      if (this.x < minX) {
-        this.x = minX + Math.min(minX - this.x, maxX - minX);
-        this.vx = Math.abs(this.vx);
-      } else if (this.x > maxX) {
-        this.x = maxX - Math.min(this.x - maxX, maxX - minX);
-        this.vx = -Math.abs(this.vx);
-      }
-
-      if (this.y < minY) {
-        this.y = minY + Math.min(minY - this.y, maxY - minY);
-        this.vy = Math.abs(this.vy);
-      } else if (this.y > maxY) {
-        this.y = maxY - Math.min(this.y - maxY, maxY - minY);
-        this.vy = -Math.abs(this.vy);
-      }
-
-      // Final safety clamp to guarantee strict containment
-      this.x = Math.min(Math.max(this.x, minX), maxX);
-      this.y = Math.min(Math.max(this.y, minY), maxY);
     }
 
     /**
@@ -983,8 +1046,8 @@
   }
 
   /**
-   * Phase 05 HTML5 Canvas Game Scene.
-   * Separates backdrop, continuous bubble movement/rendering, and stage framing cleanly.
+   * Phase 06 HTML5 Canvas Game Scene.
+   * Separates backdrop, bubble movement, wall collision resolution, and rendering cleanly.
    */
   class GameStageScene extends BaseScene {
     /**
@@ -995,18 +1058,35 @@
       this.elapsed = 0;
       this.backdrop = new BackdropRenderer(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
       this.spawner = new BubbleSpawner(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
-      this.playBounds = Object.freeze({
+      this.playBounds = this.createBounds(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
+      this.wallCollider = new WallCollisionSystem(this.playBounds);
+      this.bubbles = [];
+    }
+
+    createBounds(width, height) {
+      return {
         left: CONFIG.STAGE_PADDING,
         top: CONFIG.STAGE_PADDING,
-        right: CONFIG.LOGICAL_WIDTH - CONFIG.STAGE_PADDING,
-        bottom: CONFIG.LOGICAL_HEIGHT - CONFIG.STAGE_PADDING
-      });
-      this.bubbles = [];
+        right: width - CONFIG.STAGE_PADDING,
+        bottom: height - CONFIG.STAGE_PADDING
+      };
     }
 
     enter() {
       this.engine.hud.reset();
       this.bubbles = this.spawner.spawnNumberedBubbles(CONFIG.BUBBLE_COUNT);
+      this.wallCollider.resolveAll(this.bubbles);
+    }
+
+    /**
+     * Keeps wall collision boundaries synchronized on responsive resize.
+     * @param {number} width
+     * @param {number} height
+     */
+    onResize(width, height) {
+      this.playBounds = this.createBounds(width, height);
+      this.wallCollider.setBounds(this.playBounds);
+      this.wallCollider.resolveAll(this.bubbles);
     }
 
     /**
@@ -1019,13 +1099,15 @@
     }
 
     /**
-     * Updates continuous bubble movement and boundary containment.
+     * Updates continuous bubble movement and delegates boundary bounce resolution
+     * to the separate WallCollisionSystem.
      * @param {number} dt
      */
     updateEntities(dt) {
       for (let i = 0; i < this.bubbles.length; i++) {
-        this.bubbles[i].update(dt, this.playBounds);
+        this.bubbles[i].update(dt);
       }
+      this.wallCollider.resolveAll(this.bubbles);
     }
 
     /**
@@ -1100,6 +1182,7 @@
       this.dpr = 1;
 
       this.reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+      this.resizeObserver = null;
       this.handleResize = this.resize.bind(this);
       this.handleFrame = this.tick.bind(this);
     }
@@ -1165,6 +1248,7 @@
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       if (this.activeScene) {
+        this.activeScene.onResize(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
         this.activeScene.render(this.ctx);
       }
     }
@@ -1180,6 +1264,10 @@
 
       if (this.rafId === null) {
         window.addEventListener("resize", this.handleResize);
+        if (typeof ResizeObserver === "function" && !this.resizeObserver) {
+          this.resizeObserver = new ResizeObserver(this.handleResize);
+          this.resizeObserver.observe(this.canvas);
+        }
         this.state = GameState.READY;
         this.lastTimestamp = performance.now();
         this.rafId = window.requestAnimationFrame(this.handleFrame);
@@ -1195,6 +1283,10 @@
         this.rafId = null;
       }
       window.removeEventListener("resize", this.handleResize);
+      if (this.resizeObserver) {
+        this.resizeObserver.disconnect();
+        this.resizeObserver = null;
+      }
       this.input.detach();
       this.state = GameState.LANDING;
     }
@@ -1354,6 +1446,7 @@
     window.BubbleBurst = Object.freeze({
       config: CONFIG,
       Bubble,
+      WallCollisionSystem,
       engine,
       hud,
       screens
