@@ -1,9 +1,9 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 14: Playable Level 3 (7 bubbles: 1 -> 2 -> ... -> 7) with higher
- * speeds, mixed curved/linear movement patterns, enhanced pop/warning glow,
- * Level 1-3 progression, and Level 4 unlock readiness.
+ * Phase 15: Playable Level 4 (8 bubbles: 1 -> 2 -> ... -> 8) with advanced
+ * speed, dynamic wave/surge movement patterns, Level 1-4 progression, and
+ * Level 5 unlock readiness.
  */
 
 (function () {
@@ -14,7 +14,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.14.0",
+    VERSION: "0.15.0",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
     POINTS_PER_POP: 10,
@@ -117,6 +117,15 @@
       edge: "#1a2e05",
       rim: "rgba(217, 249, 157, 0.68)",
       glow: "rgba(132, 204, 22, 0.34)"
+    }),
+    Object.freeze({
+      name: "indigo",
+      light: "#c7d2fe",
+      base: "#6366f1",
+      deep: "#4338ca",
+      edge: "#1e1b4b",
+      rim: "rgba(199, 210, 254, 0.68)",
+      glow: "rgba(99, 102, 241, 0.36)"
     })
   ]);
 
@@ -134,8 +143,8 @@
 
   /**
    * Scalable 5-level registry.
-   * Levels 1-3 are playable with reusable per-level difficulty settings;
-   * Levels 4-5 remain structured placeholders for upcoming phases.
+   * Levels 1-4 are playable with reusable per-level difficulty settings;
+   * Level 5 remains a structured placeholder for the final phase.
    */
   const LEVEL_CATALOG = Object.freeze([
     Object.freeze({
@@ -180,7 +189,14 @@
     Object.freeze({
       id: 4,
       name: "Level 4",
-      implemented: false,
+      subtitle: "Hyper Surge",
+      implemented: true,
+      bubbleCount: 8,
+      bubbleRadius: 32,
+      baseSpeeds: Object.freeze([122, 132, 142, 152, 162, 172, 182, 192]),
+      speedJitter: 22,
+      angleJitterDeg: 48,
+      movementPattern: "dynamic",
       resourcePath: "assets/resources/level-4.json"
     }),
     Object.freeze({
@@ -1676,6 +1692,8 @@
       turnRate = 0,
       turnFreq = 0,
       turnPhase = 0,
+      speedPulseAmp = 0,
+      speedPulseFreq = 0,
       radius = CONFIG.BUBBLE_RADIUS,
       palette
     }) {
@@ -1687,6 +1705,8 @@
       this.turnRate = turnRate;
       this.turnFreq = turnFreq;
       this.turnPhase = turnPhase;
+      this.speedPulseAmp = speedPulseAmp;
+      this.speedPulseFreq = speedPulseFreq;
       this.radius = radius;
       this.palette = palette || BUBBLE_PALETTES[(number - 1) % BUBBLE_PALETTES.length];
 
@@ -1759,7 +1779,7 @@
       }
       this.elapsed += dt;
 
-      if (this.turnRate > 0) {
+      if (this.turnRate !== 0) {
         const angleDelta =
           Math.cos(this.elapsed * this.turnFreq + this.turnPhase) * this.turnRate * dt;
         const cosA = Math.cos(angleDelta);
@@ -1770,8 +1790,13 @@
         this.vy = nextVy;
       }
 
-      this.x += this.vx * dt;
-      this.y += this.vy * dt;
+      const speedFactor =
+        this.speedPulseAmp > 0
+          ? 1 + Math.sin(this.elapsed * this.speedPulseFreq + this.turnPhase) * this.speedPulseAmp
+          : 1;
+
+      this.x += this.vx * speedFactor * dt;
+      this.y += this.vy * speedFactor * dt;
 
       if (this.tapFeedbackTimer > 0) {
         this.tapFeedbackTimer = Math.max(0, this.tapFeedbackTimer - dt);
@@ -1990,27 +2015,47 @@
     }
 
     /**
-     * Generates movement pattern parameters (linear or curved S-wave) per bubble.
+     * Generates movement pattern parameters (linear, wave, mixed, or dynamic surge) per bubble.
      * @param {number} index
      * @param {string} [movementPattern="linear"]
-     * @returns {{ turnRate: number, turnFreq: number, turnPhase: number }}
+     * @returns {{ turnRate: number, turnFreq: number, turnPhase: number, speedPulseAmp: number, speedPulseFreq: number }}
      */
     createMotionPattern(index, movementPattern = "linear") {
+      if (movementPattern === "dynamic") {
+        const directionSign = index % 2 === 0 ? 1 : -1;
+        return {
+          turnRate: directionSign * (1.35 + (index % 4) * 0.25),
+          turnFreq: 2.0 + (index % 4) * 0.32,
+          turnPhase: index * 0.9,
+          speedPulseAmp: index % 2 === 1 ? 0.16 : 0.1,
+          speedPulseFreq: 2.1 + (index % 3) * 0.45
+        };
+      }
       if (movementPattern === "mixed" && index % 2 === 0) {
         return {
           turnRate: 1.1 + (index % 3) * 0.28,
           turnFreq: 1.65 + (index % 4) * 0.35,
-          turnPhase: index * 1.15
+          turnPhase: index * 1.15,
+          speedPulseAmp: 0,
+          speedPulseFreq: 0
         };
       }
       if (movementPattern === "wave") {
         return {
           turnRate: 1.25 + (index % 3) * 0.25,
           turnFreq: 1.8 + (index % 3) * 0.3,
-          turnPhase: index * 0.95
+          turnPhase: index * 0.95,
+          speedPulseAmp: 0,
+          speedPulseFreq: 0
         };
       }
-      return { turnRate: 0, turnFreq: 0, turnPhase: 0 };
+      return {
+        turnRate: 0,
+        turnFreq: 0,
+        turnPhase: 0,
+        speedPulseAmp: 0,
+        speedPulseFreq: 0
+      };
     }
 
     /**
@@ -2060,6 +2105,8 @@
               turnRate: motion.turnRate,
               turnFreq: motion.turnFreq,
               turnPhase: motion.turnPhase,
+              speedPulseAmp: motion.speedPulseAmp,
+              speedPulseFreq: motion.speedPulseFreq,
               radius,
               palette: BUBBLE_PALETTES[i % BUBBLE_PALETTES.length]
             });
@@ -2118,6 +2165,8 @@
               turnRate: motion ? motion.turnRate : 0,
               turnFreq: motion ? motion.turnFreq : 0,
               turnPhase: motion ? motion.turnPhase : 0,
+              speedPulseAmp: motion ? motion.speedPulseAmp : 0,
+              speedPulseFreq: motion ? motion.speedPulseFreq : 0,
               radius,
               palette: BUBBLE_PALETTES[index % BUBBLE_PALETTES.length]
             });
@@ -2134,6 +2183,8 @@
         turnRate: motion ? motion.turnRate : 0,
         turnFreq: motion ? motion.turnFreq : 0,
         turnPhase: motion ? motion.turnPhase : 0,
+        speedPulseAmp: motion ? motion.speedPulseAmp : 0,
+        speedPulseFreq: motion ? motion.speedPulseFreq : 0,
         radius,
         palette: BUBBLE_PALETTES[index % BUBBLE_PALETTES.length]
       });
