@@ -738,7 +738,16 @@ body {
   border-radius: calc(var(--radius-lg) - 2px);
   background-color: var(--bg-navy);
   touch-action: none;
+  overscroll-behavior: contain;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: default;
+}
+
+#game-canvas.is-hovering-bubble {
+  cursor: pointer;
 }
 
 /* Game Footer */

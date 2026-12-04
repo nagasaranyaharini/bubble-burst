@@ -1,8 +1,9 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 06: Reusable wall collision detection system with radius-aware
- * 4-edge reflection, anti-sticking clamping, and responsive resize handling.
+ * Phase 07: Responsive mouse and touch interaction with exact canvas coordinate
+ * scaling, scroll prevention, single-touch locking, bubble hit detection, and
+ * smooth selection/tap feedback.
  */
 
 (function () {
@@ -13,7 +14,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.6.0",
+    VERSION: "0.7.0",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
     LOGICAL_WIDTH: 480,
@@ -204,6 +205,7 @@
   /**
    * Normalizes mouse and touch pointer events into logical canvas coordinates
    * (`0..LOGICAL_WIDTH`, `0..LOGICAL_HEIGHT`) regardless of CSS scaling or DPR.
+   * Prevents accidental page scrolling and guards against duplicate touch triggers.
    */
   class InputManager {
     /**
@@ -223,18 +225,51 @@
         down: false
       };
 
+      this.handlers = {
+        onTap: null,
+        onMove: null,
+        onLeave: null
+      };
+
       this.isBound = false;
+      this.activePointerId = null;
+      this.lastTouchEndTime = 0;
+      this.supportsPointerEvents = typeof window.PointerEvent === "function";
+
       this.onPointerMove = this.handlePointerMove.bind(this);
       this.onPointerDown = this.handlePointerDown.bind(this);
       this.onPointerUp = this.handlePointerUp.bind(this);
       this.onPointerLeave = this.handlePointerLeave.bind(this);
+      this.onTouchPrevent = this.preventTouchDefault.bind(this);
+      this.onLegacyMouseDown = this.handleLegacyMouseDown.bind(this);
+      this.onLegacyMouseMove = this.handleLegacyMouseMove.bind(this);
+      this.onLegacyMouseUp = this.handleLegacyMouseUp.bind(this);
+      this.onLegacyTouchStart = this.handleLegacyTouchStart.bind(this);
+      this.onLegacyTouchMove = this.handleLegacyTouchMove.bind(this);
+      this.onLegacyTouchEnd = this.handleLegacyTouchEnd.bind(this);
+    }
+
+    /**
+     * Registers reusable interaction callbacks for the active scene.
+     * @param {{ onTap?: Function | null, onMove?: Function | null, onLeave?: Function | null }} handlers
+     */
+    setHandlers({ onTap = null, onMove = null, onLeave = null } = {}) {
+      this.handlers.onTap = onTap;
+      this.handlers.onMove = onMove;
+      this.handlers.onLeave = onLeave;
+    }
+
+    clearHandlers() {
+      this.handlers.onTap = null;
+      this.handlers.onMove = null;
+      this.handlers.onLeave = null;
     }
 
     /**
      * Maps client viewport coordinates to logical canvas coordinates.
      * @param {number} clientX
      * @param {number} clientY
-     * @returns {{ x: number, y: number } | null}
+     * @returns {{ x: number, y: number, inside: boolean } | null}
      */
     clientToLogical(clientX, clientY) {
       const rect = this.canvas.getBoundingClientRect();
@@ -245,20 +280,30 @@
       const scaleX = this.logicalWidth / rect.width;
       const scaleY = this.logicalHeight / rect.height;
 
-      const x = Math.min(Math.max((clientX - rect.left) * scaleX, 0), this.logicalWidth);
-      const y = Math.min(Math.max((clientY - rect.top) * scaleY, 0), this.logicalHeight);
+      const rawX = (clientX - rect.left) * scaleX;
+      const rawY = (clientY - rect.top) * scaleY;
+      const inside =
+        rawX >= 0 && rawX <= this.logicalWidth && rawY >= 0 && rawY <= this.logicalHeight;
 
-      return { x, y };
+      return {
+        x: Math.min(Math.max(rawX, 0), this.logicalWidth),
+        y: Math.min(Math.max(rawY, 0), this.logicalHeight),
+        inside
+      };
     }
 
     /**
-     * Extracts client coordinates from mouse, pointer, or touch events.
+     * Extracts logical coordinates from Pointer, Mouse, or Touch events.
      * @param {PointerEvent | MouseEvent | TouchEvent} event
-     * @returns {{ x: number, y: number } | null}
+     * @returns {{ x: number, y: number, inside: boolean } | null}
      */
     getEventLogicalPoint(event) {
       if ("clientX" in event && typeof event.clientX === "number") {
         return this.clientToLogical(event.clientX, event.clientY);
+      }
+      if ("changedTouches" in event && event.changedTouches.length > 0) {
+        const touch = event.changedTouches[0];
+        return this.clientToLogical(touch.clientX, touch.clientY);
       }
       if ("touches" in event && event.touches.length > 0) {
         const touch = event.touches[0];
@@ -271,11 +316,27 @@
       if (this.isBound) {
         return;
       }
-      this.canvas.addEventListener("pointermove", this.onPointerMove);
-      this.canvas.addEventListener("pointerdown", this.onPointerDown);
-      window.addEventListener("pointerup", this.onPointerUp);
-      this.canvas.addEventListener("pointercancel", this.onPointerLeave);
-      this.canvas.addEventListener("pointerleave", this.onPointerLeave);
+
+      if (this.supportsPointerEvents) {
+        this.canvas.addEventListener("pointermove", this.onPointerMove);
+        this.canvas.addEventListener("pointerdown", this.onPointerDown);
+        window.addEventListener("pointerup", this.onPointerUp);
+        window.addEventListener("pointercancel", this.onPointerUp);
+        this.canvas.addEventListener("pointerleave", this.onPointerLeave);
+        // Prevent accidental page scrolling or delayed synthetic mouse events on touchscreens
+        this.canvas.addEventListener("touchstart", this.onTouchPrevent, { passive: false });
+        this.canvas.addEventListener("touchmove", this.onTouchPrevent, { passive: false });
+      } else {
+        this.canvas.addEventListener("mousemove", this.onLegacyMouseMove);
+        this.canvas.addEventListener("mousedown", this.onLegacyMouseDown);
+        window.addEventListener("mouseup", this.onLegacyMouseUp);
+        this.canvas.addEventListener("mouseleave", this.onPointerLeave);
+        this.canvas.addEventListener("touchstart", this.onLegacyTouchStart, { passive: false });
+        this.canvas.addEventListener("touchmove", this.onLegacyTouchMove, { passive: false });
+        window.addEventListener("touchend", this.onLegacyTouchEnd);
+        window.addEventListener("touchcancel", this.onLegacyTouchEnd);
+      }
+
       this.isBound = true;
     }
 
@@ -283,42 +344,168 @@
       if (!this.isBound) {
         return;
       }
-      this.canvas.removeEventListener("pointermove", this.onPointerMove);
-      this.canvas.removeEventListener("pointerdown", this.onPointerDown);
-      window.removeEventListener("pointerup", this.onPointerUp);
-      this.canvas.removeEventListener("pointercancel", this.onPointerLeave);
-      this.canvas.removeEventListener("pointerleave", this.onPointerLeave);
+
+      if (this.supportsPointerEvents) {
+        this.canvas.removeEventListener("pointermove", this.onPointerMove);
+        this.canvas.removeEventListener("pointerdown", this.onPointerDown);
+        window.removeEventListener("pointerup", this.onPointerUp);
+        window.removeEventListener("pointercancel", this.onPointerUp);
+        this.canvas.removeEventListener("pointerleave", this.onPointerLeave);
+        this.canvas.removeEventListener("touchstart", this.onTouchPrevent);
+        this.canvas.removeEventListener("touchmove", this.onTouchPrevent);
+      } else {
+        this.canvas.removeEventListener("mousemove", this.onLegacyMouseMove);
+        this.canvas.removeEventListener("mousedown", this.onLegacyMouseDown);
+        window.removeEventListener("mouseup", this.onLegacyMouseUp);
+        this.canvas.removeEventListener("mouseleave", this.onPointerLeave);
+        this.canvas.removeEventListener("touchstart", this.onLegacyTouchStart);
+        this.canvas.removeEventListener("touchmove", this.onLegacyTouchMove);
+        window.removeEventListener("touchend", this.onLegacyTouchEnd);
+        window.removeEventListener("touchcancel", this.onLegacyTouchEnd);
+      }
+
+      this.activePointerId = null;
       this.pointer.active = false;
       this.pointer.down = false;
       this.isBound = false;
     }
 
+    preventTouchDefault(event) {
+      if (event.cancelable) {
+        event.preventDefault();
+      }
+    }
+
     handlePointerMove(event) {
+      if (this.activePointerId !== null && event.pointerId !== this.activePointerId) {
+        return;
+      }
       const pt = this.getEventLogicalPoint(event);
       if (pt) {
         this.pointer.x = pt.x;
         this.pointer.y = pt.y;
-        this.pointer.active = true;
+        this.pointer.active = pt.inside;
+        if (this.handlers.onMove) {
+          this.handlers.onMove(pt, event.pointerType || "mouse");
+        }
       }
     }
 
     handlePointerDown(event) {
+      if (event.isPrimary === false) {
+        return;
+      }
+      if (event.pointerType === "mouse" && event.button !== 0) {
+        return;
+      }
+      // Prevent multi-touch or overlapping touch interactions from double-firing
+      if (this.activePointerId !== null) {
+        return;
+      }
+
       const pt = this.getEventLogicalPoint(event);
-      if (pt) {
-        this.pointer.x = pt.x;
-        this.pointer.y = pt.y;
-        this.pointer.active = true;
-        this.pointer.down = true;
+      if (!pt || !pt.inside) {
+        return;
+      }
+
+      this.activePointerId = event.pointerId;
+      this.pointer.x = pt.x;
+      this.pointer.y = pt.y;
+      this.pointer.active = true;
+      this.pointer.down = true;
+
+      if (this.handlers.onTap) {
+        this.handlers.onTap(pt, event.pointerType || "mouse");
       }
     }
 
-    handlePointerUp() {
+    handlePointerUp(event) {
+      if (this.activePointerId !== null && event.pointerId !== this.activePointerId) {
+        return;
+      }
+      this.activePointerId = null;
       this.pointer.down = false;
     }
 
     handlePointerLeave() {
       this.pointer.active = false;
       this.pointer.down = false;
+      if (this.handlers.onLeave) {
+        this.handlers.onLeave();
+      }
+    }
+
+    handleLegacyMouseMove(event) {
+      const pt = this.getEventLogicalPoint(event);
+      if (pt) {
+        this.pointer.x = pt.x;
+        this.pointer.y = pt.y;
+        this.pointer.active = pt.inside;
+        if (this.handlers.onMove) {
+          this.handlers.onMove(pt, "mouse");
+        }
+      }
+    }
+
+    handleLegacyMouseDown(event) {
+      if (event.button !== 0 || performance.now() - this.lastTouchEndTime < 600) {
+        return;
+      }
+      const pt = this.getEventLogicalPoint(event);
+      if (pt && pt.inside) {
+        this.pointer.x = pt.x;
+        this.pointer.y = pt.y;
+        this.pointer.active = true;
+        this.pointer.down = true;
+        if (this.handlers.onTap) {
+          this.handlers.onTap(pt, "mouse");
+        }
+      }
+    }
+
+    handleLegacyMouseUp() {
+      this.pointer.down = false;
+    }
+
+    handleLegacyTouchStart(event) {
+      this.preventTouchDefault(event);
+      if (this.activePointerId !== null || event.touches.length > 1) {
+        return;
+      }
+      const touch = event.changedTouches[0];
+      if (!touch) {
+        return;
+      }
+      const pt = this.clientToLogical(touch.clientX, touch.clientY);
+      if (!pt || !pt.inside) {
+        return;
+      }
+
+      this.activePointerId = touch.identifier;
+      this.pointer.x = pt.x;
+      this.pointer.y = pt.y;
+      this.pointer.active = true;
+      this.pointer.down = true;
+
+      if (this.handlers.onTap) {
+        this.handlers.onTap(pt, "touch");
+      }
+    }
+
+    handleLegacyTouchMove(event) {
+      this.preventTouchDefault(event);
+    }
+
+    handleLegacyTouchEnd(event) {
+      const touches = event.changedTouches;
+      for (let i = 0; i < touches.length; i++) {
+        if (touches[i].identifier === this.activePointerId) {
+          this.activePointerId = null;
+          this.pointer.down = false;
+          this.lastTouchEndTime = performance.now();
+          break;
+        }
+      }
     }
   }
 
@@ -762,6 +949,12 @@
       this.radius = radius;
       this.palette = palette || BUBBLE_PALETTES[(number - 1) % BUBBLE_PALETTES.length];
 
+      // Interaction & visual feedback state (Phase 07)
+      this.isSelected = false;
+      this.isHovered = false;
+      this.tapFeedbackTimer = 0;
+      this.tapFeedbackDuration = 0.34;
+
       // Reserved properties for future collision and popping phases
       this.scale = 1;
       this.alpha = 1;
@@ -772,7 +965,30 @@
     }
 
     /**
-     * Point-in-circle hit test prepared for future pointer/touch popping.
+     * Marks or clears selection state for subtle highlight feedback.
+     * @param {boolean} selected
+     */
+    setSelected(selected) {
+      this.isSelected = Boolean(selected);
+    }
+
+    /**
+     * Marks or clears pointer hover state.
+     * @param {boolean} hovered
+     */
+    setHovered(hovered) {
+      this.isHovered = Boolean(hovered);
+    }
+
+    /**
+     * Triggers a smooth click/touch pulse and ripple around the bubble.
+     */
+    triggerTapFeedback() {
+      this.tapFeedbackTimer = this.tapFeedbackDuration;
+    }
+
+    /**
+     * Point-in-circle hit test used for pointer/touch selection and future popping.
      * @param {number} px
      * @param {number} py
      * @returns {boolean}
@@ -797,7 +1013,7 @@
     }
 
     /**
-     * Advances bubble position smoothly using delta time.
+     * Advances bubble position and smooth selection/tap feedback animation.
      * Boundary collision detection is handled separately by WallCollisionSystem.
      * @param {number} dt
      */
@@ -808,10 +1024,18 @@
       this.elapsed += dt;
       this.x += this.vx * dt;
       this.y += this.vy * dt;
+
+      if (this.tapFeedbackTimer > 0) {
+        this.tapFeedbackTimer = Math.max(0, this.tapFeedbackTimer - dt);
+      }
+
+      const targetScale = this.isSelected ? 1.05 : this.isHovered ? 1.025 : 1;
+      this.scale += (targetScale - this.scale) * Math.min(1, dt * 14);
     }
 
     /**
-     * Renders the glossy gradient sphere, highlights, shadow/glow, and centered number.
+     * Renders the glossy gradient sphere, highlights, selection halo, shadow/glow,
+     * and centered number.
      * @param {CanvasRenderingContext2D} ctx
      * @param {boolean} [reducedMotion=false]
      */
@@ -825,13 +1049,24 @@
         ? 1.46
         : 1.44 + Math.sin(this.elapsed * 2 + this.glowPhase) * 0.05;
 
+      let tapScaleOffset = 0;
+      let tapProgress = 0;
+      if (this.tapFeedbackTimer > 0) {
+        tapProgress = 1 - this.tapFeedbackTimer / this.tapFeedbackDuration;
+        if (!reducedMotion) {
+          tapScaleOffset = Math.sin(tapProgress * Math.PI) * 0.09;
+        }
+      }
+
+      const effectiveScale = (reducedMotion ? (this.isSelected ? 1.04 : 1) : this.scale) + tapScaleOffset;
+
       ctx.save();
       ctx.translate(this.x, this.y);
-      ctx.scale(this.scale, this.scale);
+      ctx.scale(effectiveScale, effectiveScale);
       ctx.globalAlpha = this.alpha;
 
-      // 1. Subtle outer ambient glow
-      const haloRadius = r * glowScale;
+      // 1. Subtle outer ambient glow (boosted subtly when selected)
+      const haloRadius = r * (this.isSelected ? glowScale + 0.18 : glowScale);
       const halo = ctx.createRadialGradient(0, 0, r * 0.65, 0, 0, haloRadius);
       halo.addColorStop(0, this.palette.glow);
       halo.addColorStop(1, "transparent");
@@ -839,6 +1074,41 @@
       ctx.beginPath();
       ctx.arc(0, 0, haloRadius, 0, Math.PI * 2);
       ctx.fill();
+
+      // 1b. Expanding tap/click feedback ring
+      if (this.tapFeedbackTimer > 0) {
+        const ringRadius = r * (0.95 + tapProgress * 0.6);
+        ctx.save();
+        ctx.strokeStyle = this.palette.rim;
+        ctx.globalAlpha = (1 - tapProgress) * 0.72;
+        ctx.lineWidth = 2.4 * (1 - tapProgress * 0.4);
+        ctx.beginPath();
+        ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 1c. Subtle luminous selection highlight ring
+      if (this.isSelected) {
+        const selectionPulse = reducedMotion ? 0 : Math.sin(this.elapsed * 4) * 1.2;
+        ctx.save();
+        ctx.strokeStyle = "rgba(248, 250, 252, 0.82)";
+        ctx.lineWidth = 2.2;
+        ctx.shadowColor = this.palette.light;
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 5.5 + selectionPulse, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (this.isHovered) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(248, 250, 252, 0.34)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 3.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // 2. Soft drop shadow + spherical 3D gradient fill
       ctx.save();
@@ -1046,8 +1316,9 @@
   }
 
   /**
-   * Phase 06 HTML5 Canvas Game Scene.
-   * Separates backdrop, bubble movement, wall collision resolution, and rendering cleanly.
+   * Phase 07 HTML5 Canvas Game Scene.
+   * Separates backdrop, bubble movement, wall collision resolution,
+   * mouse/touch hit detection, and smooth selection feedback cleanly.
    */
   class GameStageScene extends BaseScene {
     /**
@@ -1061,6 +1332,12 @@
       this.playBounds = this.createBounds(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
       this.wallCollider = new WallCollisionSystem(this.playBounds);
       this.bubbles = [];
+      this.selectedBubble = null;
+      this.tapRipples = [];
+
+      this.onCanvasTap = this.handlePointerTap.bind(this);
+      this.onCanvasMove = this.handlePointerMove.bind(this);
+      this.onCanvasLeave = this.handlePointerLeave.bind(this);
     }
 
     createBounds(width, height) {
@@ -1074,8 +1351,121 @@
 
     enter() {
       this.engine.hud.reset();
+      this.selectedBubble = null;
+      this.tapRipples = [];
       this.bubbles = this.spawner.spawnNumberedBubbles(CONFIG.BUBBLE_COUNT);
       this.wallCollider.resolveAll(this.bubbles);
+
+      this.engine.input.setHandlers({
+        onTap: this.onCanvasTap,
+        onMove: this.onCanvasMove,
+        onLeave: this.onCanvasLeave
+      });
+    }
+
+    exit() {
+      this.engine.input.clearHandlers();
+      this.handlePointerLeave();
+      this.clearSelection();
+      this.tapRipples = [];
+    }
+
+    /**
+     * Returns the topmost active bubble containing logical point `(x, y)`.
+     * @param {number} x
+     * @param {number} y
+     * @returns {Bubble | null}
+     */
+    findBubbleAt(x, y) {
+      for (let i = this.bubbles.length - 1; i >= 0; i--) {
+        const bubble = this.bubbles[i];
+        if (bubble.active && !bubble.popped && bubble.containsPoint(x, y)) {
+          return bubble;
+        }
+      }
+      return null;
+    }
+
+    clearSelection() {
+      if (this.selectedBubble) {
+        this.selectedBubble.setSelected(false);
+        this.selectedBubble = null;
+      }
+    }
+
+    /**
+     * Highlights the selected bubble and triggers smooth click/touch feedback
+     * without interrupting continuous movement or popping yet.
+     * @param {Bubble} bubble
+     */
+    selectBubble(bubble) {
+      if (this.selectedBubble && this.selectedBubble !== bubble) {
+        this.selectedBubble.setSelected(false);
+      }
+      this.selectedBubble = bubble;
+      bubble.setSelected(true);
+      bubble.triggerTapFeedback();
+    }
+
+    /**
+     * Spawns a brief pointer feedback ripple at logical coordinates `(x, y)`.
+     * @param {number} x
+     * @param {number} y
+     * @param {string} color
+     */
+    spawnTapRipple(x, y, color) {
+      this.tapRipples.push({
+        x,
+        y,
+        color,
+        age: 0,
+        duration: 0.36,
+        maxRadius: 28
+      });
+    }
+
+    /**
+     * Reusable click/touch selection handler using scaled logical coordinates.
+     * @param {{ x: number, y: number, inside: boolean }} point
+     */
+    handlePointerTap(point) {
+      if (!point || !point.inside) {
+        return;
+      }
+
+      const hitBubble = this.findBubbleAt(point.x, point.y);
+      if (hitBubble) {
+        this.selectBubble(hitBubble);
+        this.spawnTapRipple(point.x, point.y, hitBubble.palette.rim);
+      } else {
+        this.clearSelection();
+        this.spawnTapRipple(point.x, point.y, "rgba(34, 211, 238, 0.55)");
+      }
+    }
+
+    /**
+     * Reusable hover detection handler for pointer feedback.
+     * @param {{ x: number, y: number, inside: boolean }} point
+     * @param {string} pointerType
+     */
+    handlePointerMove(point, pointerType) {
+      if (!point || !point.inside || pointerType === "touch") {
+        this.handlePointerLeave();
+        return;
+      }
+
+      const hovered = this.findBubbleAt(point.x, point.y);
+      for (let i = 0; i < this.bubbles.length; i++) {
+        this.bubbles[i].setHovered(this.bubbles[i] === hovered);
+      }
+      this.engine.canvas.classList.toggle("is-hovering-bubble", hovered !== null);
+    }
+
+    handlePointerLeave() {
+      for (let i = 0; i < this.bubbles.length; i++) {
+        this.bubbles[i].setHovered(false);
+      }
+      this.engine.canvas.classList.remove("is-hovering-bubble");
     }
 
     /**
@@ -1096,6 +1486,7 @@
       this.elapsed += dt;
       this.backdrop.update(dt);
       this.updateEntities(dt);
+      this.updateTapRipples(dt);
     }
 
     /**
@@ -1108,6 +1499,16 @@
         this.bubbles[i].update(dt);
       }
       this.wallCollider.resolveAll(this.bubbles);
+    }
+
+    updateTapRipples(dt) {
+      for (let i = this.tapRipples.length - 1; i >= 0; i--) {
+        const ripple = this.tapRipples[i];
+        ripple.age += dt;
+        if (ripple.age >= ripple.duration) {
+          this.tapRipples.splice(i, 1);
+        }
+      }
     }
 
     /**
@@ -1124,6 +1525,9 @@
 
       // Layer 3: Numbered Bubble Sprites (kept separate from main engine loop)
       this.renderEntities(ctx, reducedMotion);
+
+      // Layer 4: Subtle click/touch coordinate feedback ripples
+      this.renderTapRipples(ctx, reducedMotion);
     }
 
     /**
@@ -1135,6 +1539,27 @@
       for (let i = 0; i < this.bubbles.length; i++) {
         this.bubbles[i].draw(ctx, reducedMotion);
       }
+    }
+
+    renderTapRipples(ctx, reducedMotion) {
+      if (reducedMotion || this.tapRipples.length === 0) {
+        return;
+      }
+
+      ctx.save();
+      for (let i = 0; i < this.tapRipples.length; i++) {
+        const ripple = this.tapRipples[i];
+        const progress = Math.min(ripple.age / ripple.duration, 1);
+        const radius = 6 + progress * ripple.maxRadius;
+
+        ctx.globalAlpha = (1 - progress) * 0.7;
+        ctx.strokeStyle = ripple.color;
+        ctx.lineWidth = 2 * (1 - progress * 0.5);
+        ctx.beginPath();
+        ctx.arc(ripple.x, ripple.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     /**
@@ -1286,6 +1711,10 @@
       if (this.resizeObserver) {
         this.resizeObserver.disconnect();
         this.resizeObserver = null;
+      }
+      if (this.activeScene) {
+        this.activeScene.exit();
+        this.activeScene = null;
       }
       this.input.detach();
       this.state = GameState.LANDING;
@@ -1446,6 +1875,7 @@
     window.BubbleBurst = Object.freeze({
       config: CONFIG,
       Bubble,
+      InputManager,
       WallCollisionSystem,
       engine,
       hud,
