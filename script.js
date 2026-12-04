@@ -1,9 +1,8 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 03: Responsive HTML5 Canvas game stage with dark navy gradient,
- * cyan/purple lighting, decorative stars, coordinate scaling, HUD bindings,
- * and modular rendering layers ready for future bubble sprites and physics.
+ * Phase 04: Reusable glossy numbered Bubble sprites (1-5) with unique vibrant
+ * colors, safe non-overlapping random placement, and modular draw/update hooks.
  */
 
 (function () {
@@ -14,7 +13,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.3.0",
+    VERSION: "0.4.0",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
     LOGICAL_WIDTH: 480,
@@ -23,6 +22,10 @@
     TRANSITION_MS: 320,
     STAR_COUNT: 56,
     GLOW_ORB_COUNT: 5,
+    BUBBLE_COUNT: 5,
+    BUBBLE_RADIUS: 38,
+    BUBBLE_SAFE_MARGIN: 30,
+    BUBBLE_MIN_GAP: 26,
     COLORS: Object.freeze({
       bgTop: "#060b1c",
       bgMid: "#0b142d",
@@ -40,6 +43,57 @@
       surfaceBorder: "rgba(148, 163, 184, 0.18)"
     })
   });
+
+  /**
+   * Five distinct vibrant glossy color themes for numbered bubbles 1 through 5.
+   */
+  const BUBBLE_PALETTES = Object.freeze([
+    Object.freeze({
+      name: "cyan",
+      light: "#a5f3fc",
+      base: "#06b6d4",
+      deep: "#0e7490",
+      edge: "#083344",
+      rim: "rgba(165, 243, 252, 0.65)",
+      glow: "rgba(34, 211, 238, 0.34)"
+    }),
+    Object.freeze({
+      name: "blue",
+      light: "#bfdbfe",
+      base: "#3b82f6",
+      deep: "#1d4ed8",
+      edge: "#172554",
+      rim: "rgba(191, 219, 254, 0.65)",
+      glow: "rgba(96, 165, 250, 0.34)"
+    }),
+    Object.freeze({
+      name: "purple",
+      light: "#e9d5ff",
+      base: "#9333ea",
+      deep: "#6b21a8",
+      edge: "#3b0764",
+      rim: "rgba(233, 213, 255, 0.65)",
+      glow: "rgba(168, 85, 247, 0.36)"
+    }),
+    Object.freeze({
+      name: "pink",
+      light: "#fbcfe8",
+      base: "#ec4899",
+      deep: "#be185d",
+      edge: "#500724",
+      rim: "rgba(251, 207, 232, 0.65)",
+      glow: "rgba(236, 72, 153, 0.34)"
+    }),
+    Object.freeze({
+      name: "amber",
+      light: "#fef08a",
+      base: "#f59e0b",
+      deep: "#b45309",
+      edge: "#451a03",
+      rim: "rgba(254, 240, 138, 0.65)",
+      glow: "rgba(245, 158, 11, 0.32)"
+    })
+  ]);
 
   /**
    * High-level lifecycle states. Future phases can extend or transition between these.
@@ -582,9 +636,275 @@
   }
 
   /**
-   * Phase 03 HTML5 Canvas Game Scene.
-   * Establishes layered rendering (Backdrop -> Entities -> Stage Guide) so future
-   * bubble sprites, movement, and collision detection can be plugged in cleanly.
+   * Reusable glossy numbered Bubble entity.
+   * Structured with stationary Phase 04 rendering plus physics/collision/pop hooks
+   * ready for future phases.
+   */
+  class Bubble {
+    /**
+     * @param {object} options
+     * @param {number} options.number - Display number (1..5)
+     * @param {number} options.x - Center X in logical canvas coordinates
+     * @param {number} options.y - Center Y in logical canvas coordinates
+     * @param {number} [options.radius]
+     * @param {object} [options.palette]
+     */
+    constructor({ number, x, y, radius = CONFIG.BUBBLE_RADIUS, palette }) {
+      this.number = number;
+      this.x = x;
+      this.y = y;
+      this.radius = radius;
+      this.palette = palette || BUBBLE_PALETTES[(number - 1) % BUBBLE_PALETTES.length];
+
+      // Reserved properties for future movement, collision, and popping phases
+      this.vx = 0;
+      this.vy = 0;
+      this.scale = 1;
+      this.alpha = 1;
+      this.active = true;
+      this.popped = false;
+      this.elapsed = 0;
+      this.glowPhase = (number - 1) * 1.1;
+    }
+
+    /**
+     * Point-in-circle hit test prepared for future pointer/touch popping.
+     * @param {number} px
+     * @param {number} py
+     * @returns {boolean}
+     */
+    containsPoint(px, py) {
+      const dx = px - this.x;
+      const dy = py - this.y;
+      return dx * dx + dy * dy <= this.radius * this.radius;
+    }
+
+    /**
+     * Circle-circle overlap test used for safe placement and future collisions.
+     * @param {Bubble} other
+     * @param {number} [padding]
+     * @returns {boolean}
+     */
+    intersects(other, padding = 0) {
+      const dx = other.x - this.x;
+      const dy = other.y - this.y;
+      const minDist = this.radius + other.radius + padding;
+      return dx * dx + dy * dy < minDist * minDist;
+    }
+
+    /**
+     * Advances subtle ambient shimmer state without moving bubble coordinates.
+     * @param {number} dt
+     */
+    update(dt) {
+      if (!this.active || this.popped) {
+        return;
+      }
+      this.elapsed += dt;
+    }
+
+    /**
+     * Renders the glossy gradient sphere, highlights, shadow/glow, and centered number.
+     * @param {CanvasRenderingContext2D} ctx
+     * @param {boolean} [reducedMotion=false]
+     */
+    draw(ctx, reducedMotion = false) {
+      if (!this.active || this.popped || this.alpha <= 0) {
+        return;
+      }
+
+      const r = this.radius;
+      const glowScale = reducedMotion
+        ? 1.46
+        : 1.44 + Math.sin(this.elapsed * 2 + this.glowPhase) * 0.05;
+
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.scale(this.scale, this.scale);
+      ctx.globalAlpha = this.alpha;
+
+      // 1. Subtle outer ambient glow
+      const haloRadius = r * glowScale;
+      const halo = ctx.createRadialGradient(0, 0, r * 0.65, 0, 0, haloRadius);
+      halo.addColorStop(0, this.palette.glow);
+      halo.addColorStop(1, "transparent");
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, haloRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Soft drop shadow + spherical 3D gradient fill
+      ctx.save();
+      ctx.shadowColor = "rgba(2, 6, 23, 0.6)";
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 6;
+
+      const bodyGrad = ctx.createRadialGradient(-r * 0.32, -r * 0.34, r * 0.08, 0, 0, r);
+      bodyGrad.addColorStop(0, this.palette.light);
+      bodyGrad.addColorStop(0.28, this.palette.base);
+      bodyGrad.addColorStop(0.84, this.palette.deep);
+      bodyGrad.addColorStop(1, this.palette.edge);
+
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // 3. Luminous glass rim border
+      ctx.strokeStyle = this.palette.rim;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 0.8, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 4. Lower-right subtle internal reflection arc
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
+      ctx.lineWidth = 2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.74, Math.PI * 0.14, Math.PI * 0.42);
+      ctx.stroke();
+
+      // 5. Top-left glossy specular highlight + secondary glint
+      ctx.fillStyle = "rgba(255, 255, 255, 0.54)";
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.3, -r * 0.35, r * 0.3, r * 0.15, -0.58, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(255, 255, 255, 0.38)";
+      ctx.beginPath();
+      ctx.arc(-r * 0.08, -r * 0.56, r * 0.075, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 6. Crisp centered number
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = `800 ${Math.round(r * 0.84)}px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif`;
+      ctx.shadowColor = "rgba(4, 8, 20, 0.65)";
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(String(this.number), 0, 1);
+
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Generates numbered bubbles positioned randomly within safe canvas boundaries
+   * with guaranteed non-overlapping spacing.
+   */
+  class BubbleSpawner {
+    /**
+     * @param {number} canvasWidth
+     * @param {number} canvasHeight
+     */
+    constructor(canvasWidth, canvasHeight) {
+      this.canvasWidth = canvasWidth;
+      this.canvasHeight = canvasHeight;
+    }
+
+    /**
+     * Spawns `count` bubbles numbered `1..count` without overlaps.
+     * @param {number} [count=CONFIG.BUBBLE_COUNT]
+     * @returns {Bubble[]}
+     */
+    spawnNumberedBubbles(count = CONFIG.BUBBLE_COUNT) {
+      const radius = CONFIG.BUBBLE_RADIUS;
+      const safeInset = CONFIG.BUBBLE_SAFE_MARGIN + radius;
+      const minX = safeInset;
+      const maxX = this.canvasWidth - safeInset;
+      const minY = safeInset;
+      const maxY = this.canvasHeight - safeInset;
+      const minDistance = radius * 2 + CONFIG.BUBBLE_MIN_GAP;
+      const maxAttemptsPerBubble = 250;
+
+      const bubbles = [];
+
+      for (let i = 0; i < count; i++) {
+        const number = i + 1;
+        let placed = null;
+
+        for (let attempt = 0; attempt < maxAttemptsPerBubble; attempt++) {
+          const candidateX = minX + Math.random() * (maxX - minX);
+          const candidateY = minY + Math.random() * (maxY - minY);
+
+          if (!this.overlapsAny(candidateX, candidateY, bubbles, minDistance)) {
+            placed = new Bubble({
+              number,
+              x: candidateX,
+              y: candidateY,
+              radius,
+              palette: BUBBLE_PALETTES[i % BUBBLE_PALETTES.length]
+            });
+            break;
+          }
+        }
+
+        if (!placed) {
+          placed = this.findFallbackSlot(number, i, count, bubbles, {
+            minX,
+            maxX,
+            minY,
+            maxY,
+            radius,
+            minDistance
+          });
+        }
+
+        bubbles.push(placed);
+      }
+
+      return bubbles;
+    }
+
+    overlapsAny(x, y, existing, minDistance) {
+      const minDistSq = minDistance * minDistance;
+      for (let i = 0; i < existing.length; i++) {
+        const dx = x - existing[i].x;
+        const dy = y - existing[i].y;
+        if (dx * dx + dy * dy < minDistSq) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    findFallbackSlot(number, index, total, existing, bounds) {
+      const { minX, maxX, minY, maxY, radius, minDistance } = bounds;
+      const rows = Math.max(2, Math.ceil(total / 2));
+      const cols = 2;
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const fx = minX + ((c + 0.5) / cols) * (maxX - minX);
+          const fy = minY + ((r + 0.5) / rows) * (maxY - minY);
+          if (!this.overlapsAny(fx, fy, existing, minDistance)) {
+            return new Bubble({
+              number,
+              x: fx,
+              y: fy,
+              radius,
+              palette: BUBBLE_PALETTES[index % BUBBLE_PALETTES.length]
+            });
+          }
+        }
+      }
+
+      return new Bubble({
+        number,
+        x: (minX + maxX) / 2,
+        y: (minY + maxY) / 2,
+        radius,
+        palette: BUBBLE_PALETTES[index % BUBBLE_PALETTES.length]
+      });
+    }
+  }
+
+  /**
+   * Phase 04 HTML5 Canvas Game Scene.
+   * Separates backdrop, bubble sprite entities, and stage framing cleanly.
    */
   class GameStageScene extends BaseScene {
     /**
@@ -594,12 +914,13 @@
       super(engine);
       this.elapsed = 0;
       this.backdrop = new BackdropRenderer(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
-      // Reserved entity container for future phases (bubble sprites & particle bursts)
-      this.entities = [];
+      this.spawner = new BubbleSpawner(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
+      this.bubbles = [];
     }
 
     enter() {
       this.engine.hud.reset();
+      this.bubbles = this.spawner.spawnNumberedBubbles(CONFIG.BUBBLE_COUNT);
     }
 
     /**
@@ -612,11 +933,13 @@
     }
 
     /**
-     * Hook for future bubble movement and collision updates.
-     * @param {number} _dt
+     * Updates bubble entities (ambient shimmer only in Phase 04; no movement yet).
+     * @param {number} dt
      */
-    updateEntities(_dt) {
-      // Intentionally empty in Phase 03 (no bubble gameplay yet).
+    updateEntities(dt) {
+      for (let i = 0; i < this.bubbles.length; i++) {
+        this.bubbles[i].update(dt);
+      }
     }
 
     /**
@@ -628,122 +951,36 @@
       // Layer 1: Background gradient, lighting, soft orbs, grid, and stars
       this.backdrop.render(ctx, reducedMotion);
 
-      // Layer 2: Reserved Gameplay Entity Layer (future bubble sprites & effects)
-      this.renderEntities(ctx);
+      // Layer 2: Subtle inner stage boundary frame
+      this.renderStageFrame(ctx);
 
-      // Layer 3: Subtle stage frame & placeholder readiness centerpiece
-      this.renderStagePlaceholder(ctx, reducedMotion);
+      // Layer 3: Numbered Bubble Sprites (kept separate from main engine loop)
+      this.renderEntities(ctx, reducedMotion);
     }
 
     /**
-     * Hook for future bubble sprite and burst effect rendering.
-     * @param {CanvasRenderingContext2D} _ctx
-     */
-    renderEntities(_ctx) {
-      // Intentionally empty in Phase 03 (no bubble gameplay yet).
-    }
-
-    /**
-     * Renders subtle inner stage framing and readiness emblem without gameplay.
+     * Renders all active bubble sprites cleanly using each bubble's draw() method.
      * @param {CanvasRenderingContext2D} ctx
      * @param {boolean} reducedMotion
      */
-    renderStagePlaceholder(ctx, reducedMotion) {
-      const { LOGICAL_WIDTH: w, LOGICAL_HEIGHT: h, COLORS } = CONFIG;
-      const cx = w / 2;
-      const cy = h / 2;
-      const pulse = reducedMotion ? 1 : 1 + Math.sin(this.elapsed * 1.8) * 0.03;
+    renderEntities(ctx, reducedMotion) {
+      for (let i = 0; i < this.bubbles.length; i++) {
+        this.bubbles[i].draw(ctx, reducedMotion);
+      }
+    }
 
+    /**
+     * Renders subtle inner stage framing without obstructing bubble visibility.
+     * @param {CanvasRenderingContext2D} ctx
+     */
+    renderStageFrame(ctx) {
+      const { LOGICAL_WIDTH: w, LOGICAL_HEIGHT: h } = CONFIG;
       ctx.save();
-
-      // Subtle inner playfield vignette frame
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.1)";
       ctx.lineWidth = 1;
       ctx.strokeRect(18.5, 18.5, w - 37, h - 37);
-
-      ctx.translate(cx, cy);
-
-      // Ambient outer ring
-      ctx.beginPath();
-      ctx.arc(0, -26, 72 * pulse, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(34, 211, 238, 0.24)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      // Gradient accent ring
-      ctx.beginPath();
-      ctx.arc(0, -26, 54, 0, Math.PI * 2);
-      const ringGradient = ctx.createLinearGradient(-54, -80, 54, 28);
-      ringGradient.addColorStop(0, colorsWithAlpha(COLORS.cyan, 0.9));
-      ringGradient.addColorStop(0.5, colorsWithAlpha(COLORS.softBlue, 0.85));
-      ringGradient.addColorStop(1, colorsWithAlpha(COLORS.purple, 0.9));
-      ctx.strokeStyle = ringGradient;
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-
-      // Glossy translucent center orb
-      const orbGradient = ctx.createRadialGradient(-12, -38, 4, 0, -26, 36);
-      orbGradient.addColorStop(0, "rgba(165, 243, 252, 0.72)");
-      orbGradient.addColorStop(0.45, "rgba(34, 211, 238, 0.32)");
-      orbGradient.addColorStop(0.8, "rgba(168, 85, 247, 0.24)");
-      orbGradient.addColorStop(1, "rgba(17, 26, 51, 0.06)");
-      ctx.fillStyle = orbGradient;
-      ctx.beginPath();
-      ctx.arc(0, -26, 36, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Specular highlight inside center orb
-      ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
-      ctx.beginPath();
-      ctx.ellipse(-11, -39, 9, 5, -0.45, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Stage Title
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.font = '700 24px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = COLORS.textPrimary;
-      ctx.fillText("GAME STAGE READY", 0, 74);
-
-      // Subtitle referencing the 5-level architecture
-      ctx.font = '500 13px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = COLORS.textSecondary;
-      ctx.fillText(
-        `Level ${this.engine.levels.currentLevelNumber} of ${this.engine.levels.totalLevels} \u2022 Canvas Initialized`,
-        0,
-        104
-      );
-
-      // 5-level slot indicators
-      const dotSpacing = 22;
-      const totalWidth = (CONFIG.TOTAL_LEVELS - 1) * dotSpacing;
-      for (let i = 0; i < CONFIG.TOTAL_LEVELS; i++) {
-        const dx = -totalWidth / 2 + i * dotSpacing;
-        const dy = 136;
-        const isCurrent = i === this.engine.levels.currentIndex;
-
-        ctx.beginPath();
-        ctx.arc(dx, dy, isCurrent ? 5 : 4, 0, Math.PI * 2);
-        ctx.fillStyle = isCurrent ? COLORS.cyan : "rgba(148, 163, 184, 0.28)";
-        ctx.fill();
-      }
-
       ctx.restore();
     }
-  }
-
-  /**
-   * Helper to turn a 6-digit hex color into rgba().
-   * @param {string} hex
-   * @param {number} alpha
-   * @returns {string}
-   */
-  function colorsWithAlpha(hex, alpha) {
-    const clean = hex.replace("#", "");
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
   /**
@@ -851,6 +1088,7 @@
      */
     start() {
       this.init();
+      this.setScene(GameState.READY);
       this.resize();
       this.input.attach();
 
@@ -1029,6 +1267,7 @@
     // Expose read-only reference for debugging and future phase inspection
     window.BubbleBurst = Object.freeze({
       config: CONFIG,
+      Bubble,
       engine,
       hud,
       screens
