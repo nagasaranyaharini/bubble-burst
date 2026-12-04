@@ -644,12 +644,52 @@ body {
   transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
+.hud-item--score {
+  position: relative;
+}
+
 .hud-item--score.is-scoring {
   border-color: rgba(34, 211, 238, 0.55);
   box-shadow:
     0 6px 22px rgba(2, 6, 23, 0.45),
     0 0 18px rgba(34, 211, 238, 0.24),
     inset 0 1px 0 rgba(165, 243, 252, 0.16);
+}
+
+.hud-score-delta {
+  position: absolute;
+  top: 4px;
+  right: 7px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: #67e8f9;
+  text-shadow: 0 0 8px rgba(34, 211, 238, 0.7);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px) scale(0.9);
+}
+
+.hud-score-delta.is-popping {
+  animation: scoreDeltaRise 0.68s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes scoreDeltaRise {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.85);
+  }
+  25% {
+    opacity: 1;
+    transform: translateY(0) scale(1.08);
+  }
+  75% {
+    opacity: 0.92;
+    transform: translateY(-6px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-11px) scale(0.94);
+  }
 }
 
 .hud-label {
@@ -832,6 +872,39 @@ body {
     0 22px 54px rgba(2, 6, 23, 0.8),
     0 0 38px rgba(34, 211, 238, 0.16),
     0 0 54px rgba(168, 85, 247, 0.14);
+  transition: box-shadow 0.22s ease, background 0.22s ease;
+}
+
+.canvas-frame.is-error-shake {
+  background: linear-gradient(
+    145deg,
+    rgba(251, 113, 133, 0.88) 0%,
+    rgba(244, 63, 94, 0.72) 50%,
+    rgba(168, 85, 247, 0.64) 100%
+  );
+  box-shadow:
+    0 22px 54px rgba(2, 6, 23, 0.8),
+    0 0 42px rgba(244, 63, 94, 0.42),
+    0 0 60px rgba(236, 72, 153, 0.26);
+  animation: stageErrorShake 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes stageErrorShake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  45% {
+    transform: translate3d(5px, 0, 0);
+  }
+  70% {
+    transform: translate3d(-3px, 0, 0);
+  }
+  88% {
+    transform: translate3d(2px, 0, 0);
+  }
 }
 
 #game-canvas {
@@ -1647,6 +1720,93 @@ body {
    Responsive Breakpoints (Tablet, Mobile & Short Landscape)
    ========================================================================== */
 
+/* ==========================================================================
+   Phase 18: Audio Controls & Feedback Styling
+   ========================================================================== */
+
+.landing-audio-bar {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.levels-topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.audio-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.audio-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(34, 211, 238, 0.34);
+  background: rgba(11, 20, 44, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #e0f2fe;
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.audio-toggle-btn--compact {
+  padding: 5px 10px;
+  font-size: 0.71rem;
+}
+
+.audio-toggle-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(34, 211, 238, 0.68);
+  background: rgba(16, 31, 66, 0.92);
+  box-shadow: 0 0 16px rgba(34, 211, 238, 0.22);
+}
+
+.audio-toggle-btn.is-muted {
+  border-color: rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.62);
+  color: #94a3b8;
+  box-shadow: none;
+}
+
+.audio-toggle-btn.is-muted:hover {
+  border-color: rgba(148, 163, 184, 0.55);
+  color: #cbd5e1;
+}
+
+.audio-toggle-btn:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+.audio-btn-icon {
+  font-size: 0.85em;
+  line-height: 1;
+}
+
 @media (max-width: 1024px) {
   .level-cards-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1717,6 +1877,18 @@ body {
 
   .game-topbar {
     padding: 7px 10px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .audio-toggle-btn--compact {
+    padding: 5px 8px;
+    font-size: 0.68rem;
+  }
+
+  .levels-topbar-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .back-btn {
@@ -1794,6 +1966,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .bubble,
   .hud-value--score.is-bumped,
+  .hud-score-delta.is-popping,
+  .canvas-frame.is-error-shake,
   .life-heart.is-losing {
     animation: none;
   }
@@ -1805,6 +1979,8 @@ body {
   .progress-fill,
   .confirm-overlay,
   .levels-action-btn,
+  .audio-toggle-btn,
+  .canvas-frame,
   .screen,
   .play-btn,
   .play-btn::before,

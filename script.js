@@ -1,9 +1,10 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 17: Level Selection & Progression System with 5 level cards,
- * unlock/completion tracking, replay support, highest score persistence,
- * multi-screen navigation, and confirmed game reset.
+ * Phase 18: Sound Effects and Visual Feedback — centralized Web Audio API
+ * SFX & looping arcade music, mute/unmute controls across screens, upgraded
+ * particle bursts, error screen feedback, score delta animations, and
+ * level-transition stage effects.
  */
 
 (function () {
@@ -14,8 +15,9 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.17.0",
+    VERSION: "0.18.0",
     STORAGE_KEY: "bubble_burst_progress_v1",
+    AUDIO_STORAGE_KEY: "bubble_burst_audio_v1",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
     POINTS_PER_POP: 10,
@@ -275,6 +277,560 @@
      */
     getResource(key) {
       return this.resources.get(key);
+    }
+  }
+
+  /**
+   * Centralized Web Audio API sound effects & looping arcade music manager.
+   * Respects browser autoplay restrictions, throttles rapid overlapping triggers,
+   * persists SFX/Music mute toggles, and cleans up nodes cleanly after playback.
+   */
+  class AudioManager {
+    /**
+     * @param {string} [storageKey=CONFIG.AUDIO_STORAGE_KEY]
+     */
+    constructor(storageKey = CONFIG.AUDIO_STORAGE_KEY) {
+      this.storageKey = storageKey;
+      this.ctx = null;
+      this.masterGain = null;
+      this.compressor = null;
+      this.sfxGain = null;
+      this.musicGain = null;
+      this.musicFilter = null;
+
+      this.sfxMuted = false;
+      this.musicMuted = false;
+      this.unlocked = false;
+      this.musicWanted = false;
+
+      this.musicIntervalId = null;
+      this.musicStep = 0;
+      this.nextMusicTime = 0;
+      this.lastSfxAt = new Map();
+      this.toggleButtons = [];
+
+      // C major / pentatonic space-arcade loop (Hz)
+      this.melodyPattern = Object.freeze([
+        261.63, 329.63, 392.0, 493.88,
+        440.0, 392.0, 329.63, 293.66,
+        261.63, 329.63, 392.0, 523.25,
+        493.88, 392.0, 329.63, 293.66
+      ]);
+      this.bassPattern = Object.freeze([
+        130.81, 0, 130.81, 0,
+        110.0, 0, 110.0, 0,
+        87.31, 0, 87.31, 0,
+        98.0, 0, 98.0, 0
+      ]);
+
+      this.loadSettings();
+      this.bindLifecycleHandlers();
+    }
+
+    loadSettings() {
+      try {
+        if (!window.localStorage) {
+          return;
+        }
+        const raw = window.localStorage.getItem(this.storageKey);
+        if (!raw) {
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          this.sfxMuted = Boolean(parsed.sfxMuted);
+          this.musicMuted = Boolean(parsed.musicMuted);
+        }
+      } catch (_err) {
+        // Ignore storage restrictions cleanly.
+      }
+    }
+
+    saveSettings() {
+      try {
+        if (!window.localStorage) {
+          return;
+        }
+        window.localStorage.setItem(
+          this.storageKey,
+          JSON.stringify({
+            sfxMuted: this.sfxMuted,
+            musicMuted: this.musicMuted
+          })
+        );
+      } catch (_err) {
+        // Ignore storage restrictions cleanly.
+      }
+    }
+
+    bindLifecycleHandlers() {
+      this.onFirstGesture = () => {
+        this.unlock();
+      };
+      document.addEventListener("pointerdown", this.onFirstGesture, { passive: true });
+      document.addEventListener("keydown", this.onFirstGesture, { passive: true });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          this.pauseMusicScheduler();
+        } else if (this.unlocked && this.musicWanted && !this.musicMuted) {
+          if (this.ctx && this.ctx.state === "suspended") {
+            this.ctx.resume().catch(() => {});
+          }
+          this.startMusicScheduler();
+        }
+      });
+
+      // Delegated UI button click sound across interactive controls
+      document.addEventListener("click", (event) => {
+        const target = event.target instanceof Element ? event.target.closest("button") : null;
+        if (!target || target.disabled) {
+          return;
+        }
+        this.unlock();
+        if (target.dataset && target.dataset.audioToggle) {
+          return;
+        }
+        if (target.classList.contains("level-card") && target.classList.contains("is-locked")) {
+          this.playWrongBubble();
+          return;
+        }
+        this.playButtonClick();
+      });
+    }
+
+    /**
+     * Initializes AudioContext lazily inside a user gesture to satisfy autoplay rules.
+     * @returns {AudioContext | null}
+     */
+    ensureContext() {
+      if (this.ctx) {
+        return this.ctx;
+      }
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (typeof AudioCtx !== "function") {
+        return null;
+      }
+
+      try {
+        const ctx = new AudioCtx();
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.setValueAtTime(-16, ctx.currentTime);
+        compressor.knee.setValueAtTime(18, ctx.currentTime);
+        compressor.ratio.setValueAtTime(4, ctx.currentTime);
+        compressor.attack.setValueAtTime(0.004, ctx.currentTime);
+        compressor.release.setValueAtTime(0.18, ctx.currentTime);
+
+        const masterGain = ctx.createGain();
+        masterGain.gain.setValueAtTime(0.85, ctx.currentTime);
+
+        const sfxGain = ctx.createGain();
+        sfxGain.gain.setValueAtTime(this.sfxMuted ? 0 : 0.72, ctx.currentTime);
+
+        const musicFilter = ctx.createBiquadFilter();
+        musicFilter.type = "lowpass";
+        musicFilter.frequency.setValueAtTime(1350, ctx.currentTime);
+        musicFilter.Q.setValueAtTime(0.7, ctx.currentTime);
+
+        const musicGain = ctx.createGain();
+        musicGain.gain.setValueAtTime(this.musicMuted ? 0 : 0.18, ctx.currentTime);
+
+        sfxGain.connect(compressor);
+        musicFilter.connect(musicGain);
+        musicGain.connect(compressor);
+        compressor.connect(masterGain);
+        masterGain.connect(ctx.destination);
+
+        this.ctx = ctx;
+        this.compressor = compressor;
+        this.masterGain = masterGain;
+        this.sfxGain = sfxGain;
+        this.musicFilter = musicFilter;
+        this.musicGain = musicGain;
+        return ctx;
+      } catch (_err) {
+        return null;
+      }
+    }
+
+    /**
+     * Unlocks and resumes audio safely during a user gesture.
+     */
+    unlock() {
+      const ctx = this.ensureContext();
+      if (!ctx) {
+        return;
+      }
+      if (ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
+      this.unlocked = true;
+      if (this.musicWanted && !this.musicMuted && !document.hidden) {
+        this.startMusicScheduler();
+      }
+    }
+
+    /**
+     * Checks per-sound cooldown throttling to avoid overlapping audio glitches.
+     * @param {string} key
+     * @param {number} [minIntervalMs=45]
+     * @returns {boolean}
+     */
+    canPlaySfx(key, minIntervalMs = 45) {
+      if (this.sfxMuted) {
+        return false;
+      }
+      const now = performance.now();
+      const prev = this.lastSfxAt.get(key) || 0;
+      if (now - prev < minIntervalMs) {
+        return false;
+      }
+      this.lastSfxAt.set(key, now);
+      return true;
+    }
+
+    /**
+     * Schedules a single clean Web Audio tone that stops and frees automatically.
+     * @param {object} opts
+     */
+    scheduleTone({
+      type = "sine",
+      freqStart = 440,
+      freqEnd = freqStart,
+      startOffset = 0,
+      duration = 0.14,
+      gain = 0.2,
+      destination = null,
+      lowpassHz = 0
+    }) {
+      const ctx = this.ensureContext();
+      if (!ctx || ctx.state !== "running") {
+        return;
+      }
+
+      const targetDest = destination || this.sfxGain;
+      if (!targetDest) {
+        return;
+      }
+
+      const startTime = ctx.currentTime + Math.max(0, startOffset);
+      const stopTime = startTime + Math.max(0.03, duration);
+
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = type;
+
+      osc.frequency.setValueAtTime(Math.max(20, freqStart), startTime);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), stopTime);
+      }
+
+      env.gain.setValueAtTime(0.0001, startTime);
+      env.gain.linearRampToValueAtTime(Math.max(0.001, gain), startTime + Math.min(0.014, duration * 0.25));
+      env.gain.exponentialRampToValueAtTime(0.0001, stopTime);
+
+      if (lowpassHz > 0) {
+        const filter = ctx.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(lowpassHz, startTime);
+        osc.connect(filter);
+        filter.connect(env);
+      } else {
+        osc.connect(env);
+      }
+
+      env.connect(targetDest);
+      osc.start(startTime);
+      osc.stop(stopTime + 0.02);
+    }
+
+    playButtonClick() {
+      this.unlock();
+      if (!this.canPlaySfx("click", 45)) {
+        return;
+      }
+      this.scheduleTone({
+        type: "triangle",
+        freqStart: 880,
+        freqEnd: 560,
+        duration: 0.055,
+        gain: 0.14
+      });
+    }
+
+    /**
+     * Crisp rising bubbly pop scaled musically by popped sequence number.
+     * @param {number} [bubbleNumber=1]
+     */
+    playBubblePop(bubbleNumber = 1) {
+      this.unlock();
+      if (!this.canPlaySfx("pop", 35)) {
+        return;
+      }
+      const step = Math.max(0, Math.min(bubbleNumber - 1, 9));
+      const baseFreq = 410 + step * 44;
+
+      // Primary bubble pop sweep
+      this.scheduleTone({
+        type: "sine",
+        freqStart: baseFreq,
+        freqEnd: baseFreq * 1.55,
+        duration: 0.11,
+        gain: 0.24
+      });
+
+      // Bright crystalline sparkle harmonic
+      this.scheduleTone({
+        type: "triangle",
+        freqStart: baseFreq * 1.85,
+        freqEnd: baseFreq * 2.25,
+        startOffset: 0.022,
+        duration: 0.085,
+        gain: 0.11
+      });
+    }
+
+    playWrongBubble() {
+      this.unlock();
+      if (!this.canPlaySfx("wrong", 75)) {
+        return;
+      }
+      this.scheduleTone({
+        type: "sawtooth",
+        freqStart: 225,
+        freqEnd: 138,
+        duration: 0.13,
+        gain: 0.16,
+        lowpassHz: 760
+      });
+      this.scheduleTone({
+        type: "triangle",
+        freqStart: 168,
+        freqEnd: 112,
+        startOffset: 0.075,
+        duration: 0.16,
+        gain: 0.19,
+        lowpassHz: 680
+      });
+    }
+
+    playLevelComplete() {
+      this.unlock();
+      if (!this.canPlaySfx("levelComplete", 180)) {
+        return;
+      }
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, idx) => {
+        this.scheduleTone({
+          type: idx === notes.length - 1 ? "triangle" : "sine",
+          freqStart: freq,
+          freqEnd: freq,
+          startOffset: idx * 0.085,
+          duration: idx === notes.length - 1 ? 0.34 : 0.18,
+          gain: 0.18
+        });
+      });
+    }
+
+    playGameOver() {
+      this.unlock();
+      if (!this.canPlaySfx("gameOver", 250)) {
+        return;
+      }
+      const notes = [392.0, 349.23, 311.13, 261.63];
+      notes.forEach((freq, idx) => {
+        this.scheduleTone({
+          type: "triangle",
+          freqStart: freq,
+          freqEnd: freq * 0.96,
+          startOffset: idx * 0.13,
+          duration: idx === notes.length - 1 ? 0.42 : 0.22,
+          gain: 0.18,
+          lowpassHz: 950
+        });
+      });
+    }
+
+    playFinalVictory() {
+      this.unlock();
+      if (!this.canPlaySfx("victory", 300)) {
+        return;
+      }
+      const fanfare = [
+        { freq: 523.25, at: 0, dur: 0.16, gain: 0.18 },
+        { freq: 659.25, at: 0.09, dur: 0.16, gain: 0.18 },
+        { freq: 783.99, at: 0.18, dur: 0.18, gain: 0.19 },
+        { freq: 1046.5, at: 0.28, dur: 0.26, gain: 0.21 },
+        { freq: 783.99, at: 0.44, dur: 0.16, gain: 0.16 },
+        { freq: 1318.5, at: 0.54, dur: 0.48, gain: 0.22 }
+      ];
+      fanfare.forEach((note) => {
+        this.scheduleTone({
+          type: "triangle",
+          freqStart: note.freq,
+          freqEnd: note.freq,
+          startOffset: note.at,
+          duration: note.dur,
+          gain: note.gain
+        });
+      });
+    }
+
+    /**
+     * Enables or disables background arcade music loop.
+     * @param {boolean} active
+     */
+    setMusicActive(active) {
+      this.musicWanted = Boolean(active);
+      if (this.musicWanted && this.unlocked && !this.musicMuted && !document.hidden) {
+        this.startMusicScheduler();
+      } else {
+        this.pauseMusicScheduler();
+      }
+    }
+
+    startMusicScheduler() {
+      const ctx = this.ensureContext();
+      if (!ctx || ctx.state !== "running" || this.musicMuted || document.hidden) {
+        return;
+      }
+      if (this.musicGain) {
+        this.musicGain.gain.setTargetAtTime(0.18, ctx.currentTime, 0.04);
+      }
+      if (this.musicIntervalId !== null) {
+        return;
+      }
+      this.nextMusicTime = ctx.currentTime + 0.05;
+      this.musicIntervalId = window.setInterval(() => {
+        this.pumpMusicQueue();
+      }, 110);
+    }
+
+    pauseMusicScheduler() {
+      if (this.musicIntervalId !== null) {
+        window.clearInterval(this.musicIntervalId);
+        this.musicIntervalId = null;
+      }
+      if (this.ctx && this.musicGain) {
+        this.musicGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
+      }
+    }
+
+    pumpMusicQueue() {
+      if (!this.ctx || this.ctx.state !== "running" || this.musicMuted || !this.musicWanted || document.hidden) {
+        return;
+      }
+      const stepDuration = 0.27;
+      const horizon = this.ctx.currentTime + 0.18;
+      if (this.nextMusicTime < this.ctx.currentTime) {
+        this.nextMusicTime = this.ctx.currentTime + 0.03;
+      }
+
+      while (this.nextMusicTime < horizon) {
+        const idx = this.musicStep % this.melodyPattern.length;
+        const melodyFreq = this.melodyPattern[idx];
+        const bassFreq = this.bassPattern[idx];
+        const offset = Math.max(0, this.nextMusicTime - this.ctx.currentTime);
+
+        if (melodyFreq > 0) {
+          this.scheduleTone({
+            type: "sine",
+            freqStart: melodyFreq,
+            freqEnd: melodyFreq,
+            startOffset: offset,
+            duration: 0.21,
+            gain: 0.13,
+            destination: this.musicFilter
+          });
+        }
+
+        if (bassFreq > 0) {
+          this.scheduleTone({
+            type: "triangle",
+            freqStart: bassFreq,
+            freqEnd: bassFreq,
+            startOffset: offset,
+            duration: 0.36,
+            gain: 0.15,
+            destination: this.musicFilter
+          });
+        }
+
+        this.musicStep = (this.musicStep + 1) % this.melodyPattern.length;
+        this.nextMusicTime += stepDuration;
+      }
+    }
+
+    toggleSfx() {
+      this.unlock();
+      this.sfxMuted = !this.sfxMuted;
+      if (this.ctx && this.sfxGain) {
+        this.sfxGain.gain.setTargetAtTime(this.sfxMuted ? 0 : 0.72, this.ctx.currentTime, 0.02);
+      }
+      this.saveSettings();
+      this.syncToggleButtons();
+      if (!this.sfxMuted) {
+        this.playButtonClick();
+      }
+      return !this.sfxMuted;
+    }
+
+    toggleMusic() {
+      this.unlock();
+      this.musicMuted = !this.musicMuted;
+      this.saveSettings();
+      this.syncToggleButtons();
+      if (this.musicMuted) {
+        this.pauseMusicScheduler();
+      } else {
+        this.musicWanted = true;
+        this.startMusicScheduler();
+      }
+      if (!this.sfxMuted) {
+        this.playButtonClick();
+      }
+      return !this.musicMuted;
+    }
+
+    /**
+     * Binds and synchronizes all mute/unmute toggle buttons across screens.
+     */
+    bindToggleButtons() {
+      this.toggleButtons = Array.from(document.querySelectorAll("[data-audio-toggle]"));
+      this.toggleButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const kind = btn.dataset.audioToggle;
+          if (kind === "sfx") {
+            this.toggleSfx();
+          } else if (kind === "music") {
+            this.toggleMusic();
+          }
+        });
+      });
+      this.syncToggleButtons();
+    }
+
+    syncToggleButtons() {
+      this.toggleButtons.forEach((btn) => {
+        const kind = btn.dataset.audioToggle;
+        const isMuted = kind === "sfx" ? this.sfxMuted : this.musicMuted;
+        const iconEl = btn.querySelector(".audio-btn-icon");
+
+        btn.classList.toggle("is-muted", isMuted);
+        btn.setAttribute("aria-pressed", String(!isMuted));
+
+        if (kind === "sfx") {
+          btn.setAttribute("aria-label", isMuted ? "Unmute sound effects" : "Mute sound effects");
+          if (iconEl) {
+            iconEl.textContent = isMuted ? "🔇" : "🔊";
+          }
+        } else {
+          btn.setAttribute("aria-label", isMuted ? "Unmute background music" : "Mute background music");
+          if (iconEl) {
+            iconEl.textContent = isMuted ? "🔇" : "🎵";
+          }
+        }
+      });
     }
   }
 
@@ -1159,12 +1715,14 @@
     /**
      * @param {object} elements
      * @param {HTMLElement | null} elements.scoreEl
+     * @param {HTMLElement | null} [elements.scoreDeltaEl=null]
      * @param {HTMLElement | null} elements.levelEl
      * @param {HTMLElement | null} elements.livesEl
      * @param {HTMLElement | null} elements.nextBubbleEl
      */
-    constructor({ scoreEl, levelEl, livesEl, nextBubbleEl }) {
+    constructor({ scoreEl, scoreDeltaEl = null, levelEl, livesEl, nextBubbleEl }) {
       this.scoreEl = scoreEl;
+      this.scoreDeltaEl = scoreDeltaEl;
       this.scoreCardEl = scoreEl ? scoreEl.closest(".hud-item--score") : null;
       this.levelEl = levelEl;
       this.livesEl = livesEl;
@@ -1175,11 +1733,12 @@
     }
 
     /**
-     * Updates the HUD score and optionally triggers a subtle increase animation.
+     * Updates the HUD score and optionally triggers a subtle increase animation + delta badge.
      * @param {number} score
      * @param {boolean} [animate=false]
+     * @param {number} [delta=0]
      */
-    setScore(score, animate = false) {
+    setScore(score, animate = false, delta = 0) {
       if (!this.scoreEl) {
         return;
       }
@@ -1190,6 +1749,13 @@
         this.scoreEl.classList.remove("is-bumped");
         void this.scoreEl.offsetWidth;
         this.scoreEl.classList.add("is-bumped");
+
+        if (this.scoreDeltaEl && delta > 0) {
+          this.scoreDeltaEl.textContent = `+${delta}`;
+          this.scoreDeltaEl.classList.remove("is-popping");
+          void this.scoreDeltaEl.offsetWidth;
+          this.scoreDeltaEl.classList.add("is-popping");
+        }
 
         if (this.scoreCardEl) {
           this.scoreCardEl.classList.add("is-scoring");
@@ -1202,6 +1768,10 @@
         }
       } else {
         this.scoreEl.classList.remove("is-bumped");
+        if (this.scoreDeltaEl) {
+          this.scoreDeltaEl.classList.remove("is-popping");
+          this.scoreDeltaEl.textContent = "";
+        }
         if (this.scoreCardEl) {
           this.scoreCardEl.classList.remove("is-scoring");
         }
@@ -2517,6 +3087,9 @@
       this.tapRipples = [];
       this.popBursts = [];
       this.statusBanner = null;
+      this.screenFlash = null;
+      this.stageShakeTime = 0;
+      this.levelTransition = null;
       this.levelCompleteState = { active: false, elapsed: 0 };
       this.completionDelayTimer = null;
       this.gameOverState = {
@@ -2566,6 +3139,15 @@
       this.tapRipples = [];
       this.popBursts = [];
       this.statusBanner = null;
+      this.screenFlash = null;
+      this.stageShakeTime = 0;
+      this.levelTransition = {
+        levelNumber,
+        title: levelConfig.name,
+        subtitle: levelConfig.subtitle || "",
+        age: 0,
+        duration: this.engine.prefersReducedMotion ? 0.35 : 1.05
+      };
       this.levelCompleteState = { active: false, elapsed: 0 };
       this.gameOverState = {
         active: false,
@@ -2610,6 +3192,9 @@
       this.tapRipples = [];
       this.popBursts = [];
       this.statusBanner = null;
+      this.screenFlash = null;
+      this.stageShakeTime = 0;
+      this.levelTransition = null;
       this.levelCompleteState = { active: false, elapsed: 0 };
       this.gameOverState = {
         active: false,
@@ -2640,24 +3225,33 @@
     }
 
     /**
-     * Spawns positive burst droplets, shockwave ring, and floating points label on correct pop.
+     * Spawns multi-layered pop particles (droplet orbs, micro-rings, sparks),
+     * dual expanding shockwave rings, and floating points label on correct pop.
      * @param {Bubble} bubble
      * @param {number} [awardedPoints=CONFIG.POINTS_PER_POP]
      * @param {number} [bonusPoints=0]
      */
     spawnPopBurst(bubble, awardedPoints = CONFIG.POINTS_PER_POP, bonusPoints = 0) {
       const particles = [];
-      const count = 14;
+      const count = bonusPoints > 0 ? 26 : 18;
       for (let i = 0; i < count; i++) {
-        const angle = (i / count) * Math.PI * 2 + (Math.random() * 0.35 - 0.175);
-        const speed = 75 + Math.random() * 95;
+        const angle = (i / count) * Math.PI * 2 + (Math.random() * 0.36 - 0.18);
+        const speed = (bonusPoints > 0 ? 90 : 75) + Math.random() * 115;
+        const kind = i % 5 === 0 ? "ring" : i % 3 === 0 ? "spark" : "orb";
+        const color =
+          i % 3 === 0
+            ? "#ffffff"
+            : i % 2 === 0
+            ? bubble.palette.light
+            : bubble.palette.base;
         particles.push({
           x: bubble.x,
           y: bubble.y,
           vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          radius: 2.5 + Math.random() * 3.5,
-          color: i % 2 === 0 ? bubble.palette.light : bubble.palette.base
+          vy: Math.sin(angle) * speed - 12,
+          radius: kind === "ring" ? 3.2 + Math.random() * 2.8 : 2.2 + Math.random() * 3.6,
+          kind,
+          color
         });
       }
 
@@ -2672,12 +3266,25 @@
         label,
         ringColor: bubble.palette.rim,
         glowColor: bubble.palette.glow,
-        startRadius: bubble.radius * 0.75,
-        endRadius: bubble.radius * 2.15,
+        startRadius: bubble.radius * 0.72,
+        endRadius: bubble.radius * (bonusPoints > 0 ? 2.6 : 2.25),
         age: 0,
-        duration: bonusPoints > 0 ? 0.75 : 0.55,
+        duration: bonusPoints > 0 ? 0.85 : 0.62,
         particles
       });
+    }
+
+    triggerWrongFeedbackEffects() {
+      this.screenFlash = {
+        age: 0,
+        duration: 0.34
+      };
+      if (!this.engine.prefersReducedMotion) {
+        this.stageShakeTime = 0.26;
+      }
+      if (typeof this.engine.triggerStageErrorFeedback === "function") {
+        this.engine.triggerStageErrorFeedback();
+      }
     }
 
     /**
@@ -2717,6 +3324,14 @@
       this.engine.score.updateHighScore();
       this.engine.saveProgress();
 
+      if (this.engine.audio) {
+        if (this.engine.levels.hasNextLevel()) {
+          this.engine.audio.playLevelComplete();
+        } else {
+          this.engine.audio.playFinalVictory();
+        }
+      }
+
       const delay = this.engine.prefersReducedMotion ? 0 : CONFIG.LEVEL_COMPLETION_DELAY_MS;
 
       window.clearTimeout(this.completionDelayTimer);
@@ -2748,6 +3363,10 @@
       this.clearSelection();
       this.statusBanner = null;
       this.engine.state = GameState.GAME_OVER;
+      if (this.engine.audio) {
+        this.engine.audio.setMusicActive(false);
+        this.engine.audio.playGameOver();
+      }
       this.gameOverState = {
         active: true,
         elapsed: 0,
@@ -2814,6 +3433,10 @@
           sequenceCompleted: result.completed
         });
 
+        if (this.engine.audio) {
+          this.engine.audio.playBubblePop(result.poppedNumber);
+        }
+
         this.spawnPopBurst(hitBubble, scoreResult.awarded, scoreResult.bonusPoints);
         this.spawnTapRipple(point.x, point.y, hitBubble.palette.rim);
         hitBubble.markPopped();
@@ -2821,7 +3444,7 @@
         this.clearSelection();
 
         if (scoreResult.awarded > 0) {
-          this.engine.hud.setScore(scoreResult.totalScore, true);
+          this.engine.hud.setScore(scoreResult.totalScore, true, scoreResult.awarded);
         }
 
         if (result.completed) {
@@ -2833,6 +3456,7 @@
         }
       } else {
         hitBubble.triggerWarningFeedback();
+        this.triggerWrongFeedbackEffects();
         const lifeOutcome = this.engine.lives.recordMistake({
           levelNumber: this.sequence.currentLevel,
           expectedNumber: result.expected,
@@ -2843,6 +3467,9 @@
         if (lifeOutcome.gameOver) {
           this.triggerGameOver();
         } else {
+          if (this.engine.audio) {
+            this.engine.audio.playWrongBubble();
+          }
           const lifeWord = lifeOutcome.remainingLives === 1 ? "life" : "lives";
           this.showStatusBanner(
             `Wrong bubble! Pop #${result.expected} next \u2022 ${lifeOutcome.remainingLives} ${lifeWord} left`,
@@ -2923,12 +3550,31 @@
       this.updateTapRipples(dt);
       this.updatePopBursts(dt);
       this.updateStatusBanner(dt);
+      this.updateVisualFeedback(dt);
 
       if (this.levelCompleteState.active) {
         this.levelCompleteState.elapsed += dt;
       }
       if (this.gameOverState.active) {
         this.gameOverState.elapsed += dt;
+      }
+    }
+
+    updateVisualFeedback(dt) {
+      if (this.stageShakeTime > 0) {
+        this.stageShakeTime = Math.max(0, this.stageShakeTime - dt);
+      }
+      if (this.screenFlash) {
+        this.screenFlash.age += dt;
+        if (this.screenFlash.age >= this.screenFlash.duration) {
+          this.screenFlash = null;
+        }
+      }
+      if (this.levelTransition) {
+        this.levelTransition.age += dt;
+        if (this.levelTransition.age >= this.levelTransition.duration) {
+          this.levelTransition = null;
+        }
       }
     }
 
@@ -2994,6 +3640,15 @@
      */
     render(ctx) {
       const reducedMotion = this.engine.prefersReducedMotion;
+      const isShaking = !reducedMotion && this.stageShakeTime > 0;
+
+      ctx.save();
+      if (isShaking) {
+        const decay = this.stageShakeTime / 0.26;
+        const offsetX = Math.sin(this.elapsed * 95) * 3.2 * decay;
+        const offsetY = Math.cos(this.elapsed * 82) * 1.8 * decay;
+        ctx.translate(offsetX, offsetY);
+      }
 
       // Layer 1: Background gradient, lighting, soft orbs, grid, and stars
       this.backdrop.render(ctx, reducedMotion);
@@ -3004,10 +3659,13 @@
       // Layer 3: Active Moving Bubble Sprites
       this.renderEntities(ctx, reducedMotion);
 
-      // Layer 4: Positive pop bursts, coordinate ripples & warning banner
+      // Layer 4: Positive pop bursts, coordinate ripples, error screen flash & level transition
       this.renderPopBursts(ctx, reducedMotion);
       this.renderTapRipples(ctx, reducedMotion);
+      this.renderScreenFlash(ctx);
       this.renderStatusBanner(ctx, reducedMotion);
+      this.renderLevelTransition(ctx, reducedMotion);
+      ctx.restore();
 
       // Layer 5: Game Over overlay (Level Complete is rendered via interactive #level-complete-overlay)
       if (this.gameOverState.active) {
@@ -3057,9 +3715,9 @@
         ctx.fill();
         ctx.restore();
 
-        // Expanding shockwave ring
-        const ringRadius =
-          burst.startRadius + (burst.endRadius - burst.startRadius) * (1 - Math.pow(1 - progress, 2));
+        // Dual expanding shockwave rings
+        const ringEase = 1 - Math.pow(1 - progress, 2);
+        const ringRadius = burst.startRadius + (burst.endRadius - burst.startRadius) * ringEase;
         ctx.save();
         ctx.globalAlpha = alpha * 0.85;
         ctx.strokeStyle = burst.ringColor;
@@ -3067,18 +3725,40 @@
         ctx.beginPath();
         ctx.arc(burst.x, burst.y, ringRadius, 0, Math.PI * 2);
         ctx.stroke();
+
+        ctx.globalAlpha = alpha * 0.45;
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.5 * (1 - progress * 0.5);
+        ctx.beginPath();
+        ctx.arc(burst.x, burst.y, ringRadius * 0.76, 0, Math.PI * 2);
+        ctx.stroke();
         ctx.restore();
 
-        // Droplet particles
+        // Droplet orbs, micro-rings, and star sparks
         if (!reducedMotion) {
           for (let j = 0; j < burst.particles.length; j++) {
             const p = burst.particles[j];
+            const size = p.radius * (1 - progress * 0.42);
             ctx.save();
-            ctx.globalAlpha = alpha * 0.9;
-            ctx.fillStyle = p.color;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.radius * (1 - progress * 0.45), 0, Math.PI * 2);
-            ctx.fill();
+            ctx.globalAlpha = alpha * 0.92;
+            if (p.kind === "ring") {
+              ctx.strokeStyle = p.color;
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, Math.max(1.2, size), 0, Math.PI * 2);
+              ctx.stroke();
+            } else if (p.kind === "spark") {
+              ctx.fillStyle = p.color;
+              ctx.translate(p.x, p.y);
+              ctx.rotate(progress * Math.PI * 1.5 + j);
+              const s = Math.max(1.4, size);
+              ctx.fillRect(-s * 0.55, -s * 0.55, s * 1.1, s * 1.1);
+            } else {
+              ctx.fillStyle = p.color;
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, Math.max(1, size), 0, Math.PI * 2);
+              ctx.fill();
+            }
             ctx.restore();
           }
         }
@@ -3117,6 +3797,75 @@
         ctx.arc(ripple.x, ripple.y, radius, 0, Math.PI * 2);
         ctx.stroke();
       }
+      ctx.restore();
+    }
+
+    renderScreenFlash(ctx) {
+      if (!this.screenFlash) {
+        return;
+      }
+      const { LOGICAL_WIDTH: w, LOGICAL_HEIGHT: h } = CONFIG;
+      const progress = Math.min(this.screenFlash.age / this.screenFlash.duration, 1);
+      const alpha = (1 - progress) * 0.34;
+
+      ctx.save();
+      const grad = ctx.createRadialGradient(w / 2, h / 2, w * 0.2, w / 2, h / 2, h * 0.72);
+      grad.addColorStop(0, "rgba(244, 63, 94, 0)");
+      grad.addColorStop(1, `rgba(244, 63, 94, ${alpha.toFixed(3)})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+
+    renderLevelTransition(ctx, reducedMotion) {
+      if (!this.levelTransition) {
+        return;
+      }
+      const { LOGICAL_WIDTH: w, LOGICAL_HEIGHT: h } = CONFIG;
+      const { levelNumber, title, subtitle, age, duration } = this.levelTransition;
+      const p = Math.min(age / duration, 1);
+      const fadeIn = Math.min(p / 0.2, 1);
+      const fadeOut = Math.min((1 - p) / 0.35, 1);
+      const alpha = Math.max(0, Math.min(fadeIn, fadeOut));
+
+      ctx.save();
+
+      // Radial cyan/purple stage portal sweep
+      if (!reducedMotion) {
+        const sweepRadius = 60 + p * Math.hypot(w, h) * 0.65;
+        ctx.globalAlpha = (1 - p) * 0.24;
+        ctx.strokeStyle = "#22d3ee";
+        ctx.lineWidth = 3 * (1 - p * 0.5);
+        ctx.beginPath();
+        ctx.arc(w / 2, h / 2, sweepRadius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Centered level intro glass ribbon
+      const cardW = Math.min(w - 72, 290);
+      const cardH = 68;
+      const slideY = reducedMotion ? 0 : (1 - fadeIn) * 14 - (1 - fadeOut) * 10;
+      const cx = w / 2;
+      const cy = h * 0.2 + slideY;
+
+      ctx.globalAlpha = alpha;
+      this.traceRoundedRect(ctx, cx - cardW / 2, cy - cardH / 2, cardW, cardH, 18);
+      ctx.fillStyle = "rgba(9, 17, 40, 0.84)";
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = "rgba(34, 211, 238, 0.56)";
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = '800 17px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(`LEVEL ${levelNumber}`, cx, cy - 11);
+
+      ctx.font = '600 12px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = "#67e8f9";
+      ctx.fillText(subtitle || title, cx, cy + 12);
+
       ctx.restore();
     }
 
@@ -3287,9 +4036,11 @@
      * @param {HTMLCanvasElement} canvas
      * @param {HUDManager} hud
      * @param {LevelCompleteModal | null} [levelModal=null]
+     * @param {AudioManager | null} [audio=null]
      */
-    constructor(canvas, hud, levelModal = null) {
+    constructor(canvas, hud, levelModal = null, audio = null) {
       this.canvas = canvas;
+      this.canvasFrameEl = canvas.closest(".canvas-frame");
       this.ctx = canvas.getContext("2d");
 
       if (!this.ctx) {
@@ -3299,6 +4050,7 @@
       this.state = GameState.BOOT;
       this.assets = new AssetManager();
       this.storage = new ProgressStorage();
+      this.audio = audio || new AudioManager();
       this.levels = new LevelManager(LEVEL_CATALOG);
       this.score = new ScoreManager({
         pointsPerPop: CONFIG.POINTS_PER_POP,
@@ -3312,6 +4064,7 @@
       this.levelModal = levelModal;
       this.onProgressChange = null;
       this.onVictoryCallback = null;
+      this.frameErrorTimer = null;
       this.input = new InputManager(canvas, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
       this.scenes = new Map();
       this.activeScene = null;
@@ -3544,6 +4297,24 @@
     }
 
     /**
+     * Triggers subtle CSS frame shake and rose pulse on incorrect bubble selection.
+     */
+    triggerStageErrorFeedback() {
+      if (!this.canvasFrameEl || this.prefersReducedMotion) {
+        return;
+      }
+      this.canvasFrameEl.classList.remove("is-error-shake");
+      void this.canvasFrameEl.offsetWidth;
+      this.canvasFrameEl.classList.add("is-error-shake");
+      window.clearTimeout(this.frameErrorTimer);
+      this.frameErrorTimer = window.setTimeout(() => {
+        if (this.canvasFrameEl) {
+          this.canvasFrameEl.classList.remove("is-error-shake");
+        }
+      }, 340);
+    }
+
+    /**
      * Starts or resumes the render loop, input listeners, and resize handling.
      */
     start() {
@@ -3552,6 +4323,9 @@
       this.setScene(GameState.READY);
       this.resize();
       this.input.attach();
+      if (this.audio) {
+        this.audio.setMusicActive(true);
+      }
 
       if (this.rafId === null) {
         window.addEventListener("resize", this.handleResize);
@@ -4011,6 +4785,9 @@
       if (this.currentScreen === "game") {
         this.engine.stop();
       }
+      if (this.engine.audio) {
+        this.engine.audio.setMusicActive(true);
+      }
 
       this.transitionTo(outgoing, this.levelSelectScreen, "levelSelect", () => {
         this.levelSelect.syncSelectedToActive();
@@ -4048,6 +4825,9 @@
       const outgoing = this.getScreenElement(this.currentScreen);
       if (this.currentScreen === "game") {
         this.engine.stop();
+      }
+      if (this.engine.audio) {
+        this.engine.audio.setMusicActive(false);
       }
       this.transitionTo(outgoing, this.landingScreen, "landing");
     }
@@ -4112,11 +4892,15 @@
 
     const hud = new HUDManager({
       scoreEl: document.getElementById("hud-score"),
+      scoreDeltaEl: document.getElementById("hud-score-delta"),
       levelEl: document.getElementById("hud-level"),
       livesEl: document.getElementById("hud-lives"),
       nextBubbleEl: document.getElementById("hud-next-bubble")
     });
     hud.reset();
+
+    const audio = new AudioManager();
+    audio.bindToggleButtons();
 
     const levelModal = new LevelCompleteModal({
       overlayEl: document.getElementById("level-complete-overlay"),
@@ -4130,7 +4914,7 @@
       noteEl: document.getElementById("level-complete-note")
     });
 
-    const engine = new GameEngine(canvas, hud, levelModal);
+    const engine = new GameEngine(canvas, hud, levelModal, audio);
     levelModal.bindContinue(() => {
       engine.prepareNextLevel();
     });
@@ -4191,6 +4975,7 @@
     window.BubbleBurst = Object.freeze({
       config: CONFIG,
       Bubble,
+      AudioManager,
       InputManager,
       ProgressStorage,
       SequenceManager,
@@ -4200,6 +4985,7 @@
       LevelCompleteModal,
       WallCollisionSystem,
       SpriteCollisionSystem,
+      audio,
       engine,
       hud,
       levelModal,

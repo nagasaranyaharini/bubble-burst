@@ -23,6 +23,33 @@
       <span class="bubble bubble--10"></span>
     </div>
 
+    <div class="landing-audio-bar" aria-label="Audio Controls">
+      <button
+        id="landing-sfx-btn"
+        class="audio-toggle-btn"
+        type="button"
+        data-audio-toggle="sfx"
+        aria-pressed="true"
+        aria-label="Mute sound effects"
+        title="Toggle Sound Effects"
+      >
+        <span class="audio-btn-icon" aria-hidden="true">🔊</span>
+        <span class="audio-btn-label">SFX</span>
+      </button>
+      <button
+        id="landing-music-btn"
+        class="audio-toggle-btn"
+        type="button"
+        data-audio-toggle="music"
+        aria-pressed="true"
+        aria-label="Mute background music"
+        title="Toggle Background Music"
+      >
+        <span class="audio-btn-icon" aria-hidden="true">🎵</span>
+        <span class="audio-btn-label">Music</span>
+      </button>
+    </div>
+
     <main class="landing-content">
       <div class="hero-emblem" aria-hidden="true">
         <span class="emblem-orb emblem-orb--cyan"></span>
@@ -46,7 +73,7 @@
     </main>
 
     <footer class="landing-footer">
-      <p class="version-label">Version 0.17.0</p>
+      <p class="version-label">Version 0.18.0</p>
     </footer>
   </section>
 
@@ -64,9 +91,38 @@
           <h2 class="brand-title">SELECT LEVEL</h2>
         </div>
 
-        <button id="restart-game-btn" class="restart-btn" type="button">
-          Restart Game
-        </button>
+        <div class="levels-topbar-actions">
+          <div class="audio-controls" aria-label="Audio Controls">
+            <button
+              id="levels-sfx-btn"
+              class="audio-toggle-btn audio-toggle-btn--compact"
+              type="button"
+              data-audio-toggle="sfx"
+              aria-pressed="true"
+              aria-label="Mute sound effects"
+              title="Toggle Sound Effects"
+            >
+              <span class="audio-btn-icon" aria-hidden="true">🔊</span>
+              <span class="audio-btn-label">SFX</span>
+            </button>
+            <button
+              id="levels-music-btn"
+              class="audio-toggle-btn audio-toggle-btn--compact"
+              type="button"
+              data-audio-toggle="music"
+              aria-pressed="true"
+              aria-label="Mute background music"
+              title="Toggle Background Music"
+            >
+              <span class="audio-btn-icon" aria-hidden="true">🎵</span>
+              <span class="audio-btn-label">Music</span>
+            </button>
+          </div>
+
+          <button id="restart-game-btn" class="restart-btn" type="button">
+            Restart Game
+          </button>
+        </div>
       </header>
 
       <section class="progression-panel" aria-label="Overall Progress and Scores">
@@ -144,12 +200,40 @@
             <span class="brand-dot" aria-hidden="true"></span>
             <h2 class="brand-title">BUBBLE BURST</h2>
           </div>
+
+          <div class="audio-controls" aria-label="Audio Controls">
+            <button
+              id="game-sfx-btn"
+              class="audio-toggle-btn audio-toggle-btn--compact"
+              type="button"
+              data-audio-toggle="sfx"
+              aria-pressed="true"
+              aria-label="Mute sound effects"
+              title="Toggle Sound Effects"
+            >
+              <span class="audio-btn-icon" aria-hidden="true">🔊</span>
+              <span class="audio-btn-label">SFX</span>
+            </button>
+            <button
+              id="game-music-btn"
+              class="audio-toggle-btn audio-toggle-btn--compact"
+              type="button"
+              data-audio-toggle="music"
+              aria-pressed="true"
+              aria-label="Mute background music"
+              title="Toggle Background Music"
+            >
+              <span class="audio-btn-icon" aria-hidden="true">🎵</span>
+              <span class="audio-btn-label">Music</span>
+            </button>
+          </div>
         </div>
 
         <div class="game-hud" aria-label="Game Status HUD">
           <div class="hud-item hud-item--score">
             <span class="hud-label">Score</span>
             <span class="hud-value hud-value--score" id="hud-score">0</span>
+            <span class="hud-score-delta" id="hud-score-delta" aria-hidden="true"></span>
           </div>
 
           <div class="hud-item">
@@ -238,7 +322,7 @@
       </main>
 
       <footer class="game-footer">
-        <p class="footer-note">Bubble Burst &bull; v0.17.0 &bull; 5-Level Arcade</p>
+        <p class="footer-note">Bubble Burst &bull; v0.18.0 &bull; 5-Level Arcade</p>
       </footer>
     </div>
   </section>
