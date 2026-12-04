@@ -1,9 +1,9 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 12: Complete playable Level 1 gameplay (1 -> 2 -> 3 -> 4 -> 5) with
- * beginner-friendly slow bubble motion, full HUD integration, polished
- * Level Complete overlay, and a click-locked Continue button for Level 2.
+ * Phase 13: Playable Level 2 (6 bubbles: 1 -> 2 -> 3 -> 4 -> 5 -> 6) with
+ * increased speed, varied movement directions, Level 1 -> Level 2 progression,
+ * and Level 3 unlock readiness.
  */
 
 (function () {
@@ -14,7 +14,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.12.0",
+    VERSION: "0.13.0",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
     POINTS_PER_POP: 10,
@@ -32,7 +32,7 @@
     BUBBLE_SAFE_MARGIN: 30,
     BUBBLE_MIN_GAP: 26,
     BUBBLE_BASE_SPEEDS: Object.freeze([42, 46, 50, 54, 58]),
-    BUBBLE_BASE_ANGLES_DEG: Object.freeze([32, 128, 218, 312, 68]),
+    BUBBLE_BASE_ANGLES_DEG: Object.freeze([28, 126, 216, 308, 66, 154, 248, 336, 14, 196]),
     COLORS: Object.freeze({
       bgTop: "#060b1c",
       bgMid: "#0b142d",
@@ -99,6 +99,15 @@
       edge: "#451a03",
       rim: "rgba(254, 240, 138, 0.65)",
       glow: "rgba(245, 158, 11, 0.32)"
+    }),
+    Object.freeze({
+      name: "emerald",
+      light: "#a7f3d0",
+      base: "#10b981",
+      deep: "#047857",
+      edge: "#022c22",
+      rim: "rgba(167, 243, 208, 0.65)",
+      glow: "rgba(16, 185, 129, 0.34)"
     })
   ]);
 
@@ -116,8 +125,8 @@
 
   /**
    * Scalable 5-level registry.
-   * Level 1 is configured with beginner-friendly speeds; Levels 2-5 remain
-   * structured placeholders ready for upcoming phases.
+   * Levels 1 and 2 are playable with reusable per-level difficulty settings;
+   * Levels 3-5 remain structured placeholders for upcoming phases.
    */
   const LEVEL_CATALOG = Object.freeze([
     Object.freeze({
@@ -128,12 +137,20 @@
       bubbleCount: 5,
       bubbleRadius: 38,
       baseSpeeds: Object.freeze([42, 46, 50, 54, 58]),
+      speedJitter: 6,
+      angleJitterDeg: 18,
       resourcePath: "assets/resources/level-1.json"
     }),
     Object.freeze({
       id: 2,
       name: "Level 2",
-      implemented: false,
+      subtitle: "Rising Currents",
+      implemented: true,
+      bubbleCount: 6,
+      bubbleRadius: 36,
+      baseSpeeds: Object.freeze([66, 74, 84, 92, 102, 112]),
+      speedJitter: 14,
+      angleJitterDeg: 32,
       resourcePath: "assets/resources/level-2.json"
     }),
     Object.freeze({
@@ -196,7 +213,7 @@
   }
 
   /**
-   * Coordinates the 5-level structure without embedding level-specific gameplay logic.
+   * Coordinates the 5-level structure, active selection, and unlock state.
    */
   class LevelManager {
     /**
@@ -205,6 +222,7 @@
     constructor(levels) {
       this.levels = levels;
       this.currentIndex = 0;
+      this.unlockedLevels = new Set([1]);
     }
 
     get totalLevels() {
@@ -220,7 +238,28 @@
     }
 
     /**
-     * Selects a level by 1-based level number.
+     * Unlocks a 1-based level number (1..5).
+     * @param {number} levelNumber
+     * @returns {boolean}
+     */
+    unlockLevel(levelNumber) {
+      if (levelNumber < 1 || levelNumber > this.levels.length) {
+        return false;
+      }
+      this.unlockedLevels.add(levelNumber);
+      return true;
+    }
+
+    /**
+     * @param {number} levelNumber
+     * @returns {boolean}
+     */
+    isLevelUnlocked(levelNumber) {
+      return this.unlockedLevels.has(levelNumber);
+    }
+
+    /**
+     * Selects an unlocked level by 1-based level number.
      * @param {number} levelNumber
      * @returns {boolean}
      */
@@ -229,12 +268,23 @@
       if (targetIndex < 0 || targetIndex >= this.levels.length) {
         return false;
       }
+      if (!this.isLevelUnlocked(levelNumber)) {
+        return false;
+      }
       this.currentIndex = targetIndex;
       return true;
     }
 
     hasNextLevel() {
       return this.currentIndex < this.levels.length - 1;
+    }
+
+    /**
+     * Resets level selection and unlocks back to Level 1 for a new game.
+     */
+    resetProgress() {
+      this.currentIndex = 0;
+      this.unlockedLevels = new Set([1]);
     }
   }
 
@@ -1022,11 +1072,12 @@
      * @param {number} data.levelNumber
      * @param {number} data.totalLevels
      * @param {string} data.levelName
+     * @param {number} data.bubbleCount
      * @param {number} data.score
      * @param {number} data.lives
      * @param {boolean} data.hasNextLevel
      */
-    show({ levelNumber, totalLevels, levelName, score, lives, hasNextLevel }) {
+    show({ levelNumber, totalLevels, levelName, bubbleCount, score, lives, hasNextLevel }) {
       if (!this.overlayEl) {
         return;
       }
@@ -1038,7 +1089,8 @@
         this.titleEl.textContent = `${levelName} Complete!`;
       }
       if (this.summaryEl) {
-        this.summaryEl.textContent = `All ${CONFIG.BUBBLE_COUNT} bubbles popped in order \u2022 +${CONFIG.SEQUENCE_BONUS} Bonus!`;
+        const count = bubbleCount || CONFIG.BUBBLE_COUNT;
+        this.summaryEl.textContent = `All ${count} bubbles popped in order \u2022 +${CONFIG.SEQUENCE_BONUS} Bonus!`;
       }
       if (this.scoreEl) {
         this.scoreEl.textContent = String(score);
@@ -1858,19 +1910,27 @@
      * Generates an independent speed and non-axial direction for each bubble.
      * @param {number} index
      * @param {readonly number[]} [baseSpeeds=CONFIG.BUBBLE_BASE_SPEEDS]
+     * @param {number} [speedJitter=6]
+     * @param {number} [angleJitterDeg=24]
      * @returns {{ vx: number, vy: number }}
      */
-    createVelocity(index, baseSpeeds = CONFIG.BUBBLE_BASE_SPEEDS) {
+    createVelocity(
+      index,
+      baseSpeeds = CONFIG.BUBBLE_BASE_SPEEDS,
+      speedJitter = 6,
+      angleJitterDeg = 24
+    ) {
       const baseSpeed = baseSpeeds[index % baseSpeeds.length];
-      const speed = baseSpeed + (Math.random() * 6 - 3);
+      const speed = baseSpeed + (Math.random() * speedJitter - speedJitter / 2);
       const baseAngleDeg =
         CONFIG.BUBBLE_BASE_ANGLES_DEG[index % CONFIG.BUBBLE_BASE_ANGLES_DEG.length];
-      const angleRad = ((baseAngleDeg + (Math.random() * 24 - 12)) * Math.PI) / 180;
+      const angleRad =
+        ((baseAngleDeg + (Math.random() * angleJitterDeg - angleJitterDeg / 2)) * Math.PI) / 180;
 
       let vx = Math.cos(angleRad) * speed;
       let vy = Math.sin(angleRad) * speed;
 
-      // Ensure clear motion along both axes while remaining beginner-friendly
+      // Ensure clear motion along both axes
       const minAxisSpeed = 18;
       if (Math.abs(vx) < minAxisSpeed) {
         vx = (vx >= 0 ? 1 : -1) * minAxisSpeed;
@@ -1888,11 +1948,15 @@
      * @param {object} [options]
      * @param {number} [options.radius=CONFIG.BUBBLE_RADIUS]
      * @param {readonly number[]} [options.baseSpeeds=CONFIG.BUBBLE_BASE_SPEEDS]
+     * @param {number} [options.speedJitter=6]
+     * @param {number} [options.angleJitterDeg=24]
      * @returns {Bubble[]}
      */
     spawnNumberedBubbles(count = CONFIG.BUBBLE_COUNT, options = {}) {
       const radius = options.radius || CONFIG.BUBBLE_RADIUS;
       const baseSpeeds = options.baseSpeeds || CONFIG.BUBBLE_BASE_SPEEDS;
+      const speedJitter = options.speedJitter ?? 6;
+      const angleJitterDeg = options.angleJitterDeg ?? 24;
       const safeInset = CONFIG.BUBBLE_SAFE_MARGIN + radius;
       const minX = safeInset;
       const maxX = this.canvasWidth - safeInset;
@@ -1905,7 +1969,7 @@
 
       for (let i = 0; i < count; i++) {
         const number = i + 1;
-        const { vx, vy } = this.createVelocity(i, baseSpeeds);
+        const { vx, vy } = this.createVelocity(i, baseSpeeds, speedJitter, angleJitterDeg);
         let placed = null;
 
         for (let attempt = 0; attempt < maxAttemptsPerBubble; attempt++) {
@@ -2078,12 +2142,18 @@
 
       this.bubbles = this.spawner.spawnNumberedBubbles(bubbleCount, {
         radius: levelConfig.bubbleRadius || CONFIG.BUBBLE_RADIUS,
-        baseSpeeds: levelConfig.baseSpeeds || CONFIG.BUBBLE_BASE_SPEEDS
+        baseSpeeds: levelConfig.baseSpeeds || CONFIG.BUBBLE_BASE_SPEEDS,
+        speedJitter: levelConfig.speedJitter ?? 6,
+        angleJitterDeg: levelConfig.angleJitterDeg ?? 24
       });
       this.wallCollider.resolveAll(this.bubbles);
       this.engine.state = GameState.PLAYING;
 
-      this.showStatusBanner(`${levelConfig.name} \u2022 Pop bubbles 1 to 5 in order!`, "positive", 2.2);
+      this.showStatusBanner(
+        `${levelConfig.name} \u2022 Pop bubbles 1 to ${bubbleCount} in order!`,
+        "positive",
+        2.2
+      );
 
       this.engine.input.setHandlers({
         onTap: this.onCanvasTap,
@@ -2214,6 +2284,7 @@
             levelNumber: this.sequence.currentLevel,
             totalLevels: this.sequence.totalLevels,
             levelName: levelConfig.name,
+            bubbleCount: this.sequence.sequenceLength,
             score: this.engine.score.currentScore,
             lives: this.engine.lives.currentLives,
             hasNextLevel: this.engine.levels.hasNextLevel()
@@ -2856,14 +2927,15 @@
     }
 
     /**
-     * Starts a completely new game from Level 1 with fresh score (0) and lives (3).
+     * Starts a completely new game from Level 1 with fresh score (0), lives (3),
+     * and reset level unlock progress.
      */
     startNewGame() {
       this.isTransitioningLevel = false;
       if (this.levelModal) {
         this.levelModal.hide();
       }
-      this.levels.selectLevel(1);
+      this.levels.resetProgress();
       this.score.reset();
       this.lives.reset();
       this.hud.reset();
@@ -2871,29 +2943,37 @@
     }
 
     /**
-     * Prepares the transition toward Level 2 when the player clicks Continue,
-     * guarding against repeated clicks while Level 2 awaits the next phase.
+     * Unlocks and transitions to the next level when Continue is clicked,
+     * preventing repeated clicks and invalid level transitions.
      */
     prepareNextLevel() {
-      if (this.isTransitioningLevel) {
+      if (this.isTransitioningLevel || this.state !== GameState.LEVEL_COMPLETE) {
         return;
       }
       this.isTransitioningLevel = true;
 
+      if (!this.levels.hasNextLevel()) {
+        this.isTransitioningLevel = false;
+        return;
+      }
+
       const nextLevelNumber = this.levels.currentLevelNumber + 1;
       const nextLevel = this.levels.levels[nextLevelNumber - 1];
+      this.levels.unlockLevel(nextLevelNumber);
 
       if (nextLevel && nextLevel.implemented) {
         this.levels.selectLevel(nextLevelNumber);
+        this.state = GameState.READY;
         this.setScene(GameState.READY);
+        this.resize();
         this.isTransitioningLevel = false;
         return;
       }
 
       if (this.levelModal) {
         this.levelModal.setTransitioningState(
-          `Level ${nextLevelNumber} Prepared`,
-          `Level ${nextLevelNumber} will be unlocked in the next phase.`
+          `Level ${nextLevelNumber} Unlocked!`,
+          `Level ${nextLevelNumber} is unlocked and will be playable in the next phase.`
         );
       }
     }
