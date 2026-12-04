@@ -694,26 +694,74 @@ body {
   }
 }
 
+.hud-item--lives.is-damaged {
+  border-color: rgba(251, 113, 133, 0.62);
+  box-shadow:
+    0 6px 22px rgba(2, 6, 23, 0.45),
+    0 0 18px rgba(244, 63, 94, 0.28),
+    inset 0 1px 0 rgba(254, 205, 211, 0.16);
+}
+
 .hud-lives {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 18px;
+  min-height: 20px;
 }
 
-.life-pip {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: rgba(148, 163, 184, 0.22);
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  transition: transform 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
+.life-heart {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  color: rgba(148, 163, 184, 0.25);
+  transition: transform 0.25s ease, color 0.25s ease, filter 0.25s ease, opacity 0.25s ease;
 }
 
-.life-pip.is-active {
-  background: radial-gradient(circle at 32% 32%, #fbcfe8, var(--accent-pink));
-  border-color: rgba(255, 255, 255, 0.45);
-  box-shadow: 0 0 10px rgba(236, 72, 153, 0.5);
+.heart-svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+  stroke: rgba(148, 163, 184, 0.35);
+  stroke-width: 1.5;
+}
+
+.life-heart.is-active {
+  color: #fb7185;
+  filter: drop-shadow(0 0 6px rgba(236, 72, 153, 0.55));
+}
+
+.life-heart.is-active .heart-svg {
+  stroke: rgba(254, 205, 211, 0.72);
+}
+
+.life-heart.is-losing {
+  animation: lifeHeartLost 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes lifeHeartLost {
+  0% {
+    transform: scale(1);
+    color: #fb7185;
+    opacity: 1;
+  }
+  30% {
+    transform: scale(1.32) rotate(-8deg);
+    color: #f43f5e;
+    filter: drop-shadow(0 0 10px rgba(244, 63, 94, 0.8));
+    opacity: 1;
+  }
+  70% {
+    transform: scale(0.75) translateY(3px);
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale(0.92);
+    color: rgba(148, 163, 184, 0.25);
+    filter: none;
+    opacity: 1;
+  }
 }
 
 .hud-next-preview {
@@ -884,9 +932,9 @@ body {
     font-size: 0.84rem;
   }
 
-  .life-pip {
-    width: 8px;
-    height: 8px;
+  .life-heart {
+    width: 13px;
+    height: 13px;
   }
 
   .hud-next-preview {
@@ -929,7 +977,8 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .bubble,
-  .hud-value--score.is-bumped {
+  .hud-value--score.is-bumped,
+  .life-heart.is-losing {
     animation: none;
   }
 

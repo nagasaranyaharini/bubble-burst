@@ -1,9 +1,8 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 10: Centralized score tracking system awarding 10 points per correct
- * pop and a 50-point sequence completion bonus, with animated HUD updates,
- * deduplicated scoring, level persistence, and new-game reset.
+ * Phase 11: Centralized lives and mistake tracking (3 starting lives, heart HUD
+ * with loss animation, no penalty for missed clicks, and locked Game Over state).
  */
 
 (function () {
@@ -14,7 +13,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.10.0",
+    VERSION: "0.11.0",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
     POINTS_PER_POP: 10,
@@ -109,7 +108,8 @@
     LANDING: "landing",
     READY: "ready",
     PLAYING: "playing",
-    LEVEL_COMPLETE: "level_complete"
+    LEVEL_COMPLETE: "level_complete",
+    GAME_OVER: "game_over"
   });
 
   /**
@@ -379,6 +379,71 @@
       this.levelScores.clear();
       this.awardedPops.clear();
       this.awardedBonuses.clear();
+    }
+  }
+
+  /**
+   * Centralized lives and mistake tracking system.
+   * Starts each new game with 3 lives, deducts 1 life per incorrect bubble
+   * selection (never on missed clicks outside bubbles), and triggers Game Over at 0.
+   */
+  class LivesManager {
+    /**
+     * @param {object} [options]
+     * @param {number} [options.maxLives=CONFIG.DEFAULT_LIVES]
+     */
+    constructor({ maxLives = CONFIG.DEFAULT_LIVES } = {}) {
+      this.maxLives = maxLives;
+      this.remainingLives = maxLives;
+      this.mistakes = 0;
+      this.mistakeLog = [];
+    }
+
+    get currentLives() {
+      return this.remainingLives;
+    }
+
+    get mistakeCount() {
+      return this.mistakes;
+    }
+
+    get isGameOver() {
+      return this.remainingLives <= 0;
+    }
+
+    /**
+     * Records an incorrect bubble selection, reducing remaining lives by 1.
+     * @param {object} [details]
+     * @param {number} [details.levelNumber]
+     * @param {number | null} [details.expectedNumber]
+     * @param {number} [details.selectedNumber]
+     * @returns {{ remainingLives: number, mistakes: number, gameOver: boolean }}
+     */
+    recordMistake(details = {}) {
+      if (this.remainingLives > 0) {
+        this.remainingLives -= 1;
+      }
+      this.mistakes += 1;
+      this.mistakeLog.push({
+        levelNumber: details.levelNumber || 1,
+        expectedNumber: details.expectedNumber ?? null,
+        selectedNumber: details.selectedNumber ?? 0
+      });
+
+      return {
+        remainingLives: this.remainingLives,
+        mistakes: this.mistakes,
+        gameOver: this.isGameOver
+      };
+    }
+
+    /**
+     * Resets lives and mistake tracking when starting a new game.
+     */
+    reset() {
+      this.remainingLives = this.maxLives;
+      this.mistakes = 0;
+      this.mistakeLog = [];
     }
   }
 
@@ -706,8 +771,10 @@
       this.scoreCardEl = scoreEl ? scoreEl.closest(".hud-item--score") : null;
       this.levelEl = levelEl;
       this.livesEl = livesEl;
+      this.livesCardEl = livesEl ? livesEl.closest(".hud-item--lives") : null;
       this.nextBubbleEl = nextBubbleEl;
       this.scoreAnimTimer = null;
+      this.livesAnimTimer = null;
     }
 
     /**
@@ -755,17 +822,44 @@
     }
 
     /**
+     * Updates the HUD heart icons and animates a heart loss when a mistake occurs.
      * @param {number} lives
+     * @param {boolean} [animateLoss=false]
      */
-    setLives(lives) {
+    setLives(lives, animateLoss = false) {
       if (!this.livesEl) {
         return;
       }
-      const pips = this.livesEl.querySelectorAll(".life-pip");
-      pips.forEach((pip, index) => {
-        pip.classList.toggle("is-active", index < lives);
+
+      const hearts = this.livesEl.querySelectorAll(".life-heart");
+      hearts.forEach((heart, index) => {
+        const shouldBeActive = index < lives;
+        const wasActive = heart.classList.contains("is-active");
+
+        if (animateLoss && wasActive && !shouldBeActive) {
+          heart.classList.remove("is-losing");
+          void heart.offsetWidth;
+          heart.classList.add("is-losing");
+        } else if (shouldBeActive) {
+          heart.classList.remove("is-losing");
+        }
+
+        heart.classList.toggle("is-active", shouldBeActive);
       });
-      this.livesEl.setAttribute("aria-label", `${lives} Lives`);
+
+      if (animateLoss && this.livesCardEl) {
+        this.livesCardEl.classList.add("is-damaged");
+        window.clearTimeout(this.livesAnimTimer);
+        this.livesAnimTimer = window.setTimeout(() => {
+          if (this.livesCardEl) {
+            this.livesCardEl.classList.remove("is-damaged");
+          }
+        }, 480);
+      } else if (!animateLoss && this.livesCardEl) {
+        this.livesCardEl.classList.remove("is-damaged");
+      }
+
+      this.livesEl.setAttribute("aria-label", `${lives} ${lives === 1 ? "Life" : "Lives"}`);
     }
 
     /**
@@ -815,7 +909,7 @@
     reset() {
       this.setScore(0, false);
       this.setLevel(1, CONFIG.TOTAL_LEVELS);
-      this.setLives(CONFIG.DEFAULT_LIVES);
+      this.setLives(CONFIG.DEFAULT_LIVES, false);
       this.setNextBubble(null);
     }
   }
@@ -1733,6 +1827,13 @@
       this.popBursts = [];
       this.statusBanner = null;
       this.levelCompleteState = { active: false, elapsed: 0 };
+      this.gameOverState = {
+        active: false,
+        elapsed: 0,
+        finalScore: 0,
+        finalLevel: 1,
+        mistakes: 0
+      };
 
       this.onCanvasTap = this.handlePointerTap.bind(this);
       this.onCanvasMove = this.handlePointerMove.bind(this);
@@ -1752,10 +1853,10 @@
       const levelNumber = this.engine.levels.currentLevelNumber;
       this.sequence.reset(levelNumber);
 
-      // Preserve existing score across levels; reset happens only on startNewGame()
+      // Preserve existing score & lives across levels; reset happens only on startNewGame()
       this.engine.hud.setScore(this.engine.score.currentScore, false);
       this.engine.hud.setLevel(this.sequence.currentLevel, this.sequence.totalLevels);
-      this.engine.hud.setLives(CONFIG.DEFAULT_LIVES);
+      this.engine.hud.setLives(this.engine.lives.currentLives, false);
       this.engine.hud.setNextBubble(this.sequence.nextExpectedNumber);
 
       this.selectedBubble = null;
@@ -1764,6 +1865,13 @@
       this.popBursts = [];
       this.statusBanner = null;
       this.levelCompleteState = { active: false, elapsed: 0 };
+      this.gameOverState = {
+        active: false,
+        elapsed: 0,
+        finalScore: this.engine.score.currentScore,
+        finalLevel: this.sequence.currentLevel,
+        mistakes: this.engine.lives.mistakeCount
+      };
 
       this.bubbles = this.spawner.spawnNumberedBubbles(CONFIG.BUBBLE_COUNT);
       this.wallCollider.resolveAll(this.bubbles);
@@ -1784,6 +1892,13 @@
       this.popBursts = [];
       this.statusBanner = null;
       this.levelCompleteState = { active: false, elapsed: 0 };
+      this.gameOverState = {
+        active: false,
+        elapsed: 0,
+        finalScore: 0,
+        finalLevel: 1,
+        mistakes: 0
+      };
     }
 
     /**
@@ -1874,6 +1989,25 @@
     }
 
     /**
+     * Transitions the stage into the locked Game Over state when lives reach zero,
+     * preserving the player's current score and level information.
+     */
+    triggerGameOver() {
+      this.sequence.lock();
+      this.handlePointerLeave();
+      this.clearSelection();
+      this.statusBanner = null;
+      this.engine.state = GameState.GAME_OVER;
+      this.gameOverState = {
+        active: true,
+        elapsed: 0,
+        finalScore: this.engine.score.currentScore,
+        finalLevel: this.sequence.currentLevel,
+        mistakes: this.engine.lives.mistakeCount
+      };
+    }
+
+    /**
      * Spawns a brief pointer feedback ripple at logical coordinates `(x, y)`.
      * @param {number} x
      * @param {number} y
@@ -1896,7 +2030,14 @@
      * @param {{ x: number, y: number, inside: boolean }} point
      */
     handlePointerTap(point) {
-      if (!point || !point.inside || this.sequence.locked || this.sequence.completed) {
+      if (
+        !point ||
+        !point.inside ||
+        this.sequence.locked ||
+        this.sequence.completed ||
+        this.engine.lives.isGameOver ||
+        this.gameOverState.active
+      ) {
         return;
       }
 
@@ -1907,6 +2048,7 @@
         this.sequence.expectedNumber
       );
 
+      // Missed clicks outside bubble boundaries never reduce lives
       if (!selection) {
         this.clearSelection();
         return;
@@ -1941,7 +2083,23 @@
         }
       } else {
         hitBubble.triggerWarningFeedback();
-        this.showStatusBanner(`Wrong order! Pop bubble #${result.expected} next`, "warning", 1.55);
+        const lifeOutcome = this.engine.lives.recordMistake({
+          levelNumber: this.sequence.currentLevel,
+          expectedNumber: result.expected,
+          selectedNumber: hitBubble.number
+        });
+        this.engine.hud.setLives(lifeOutcome.remainingLives, true);
+
+        if (lifeOutcome.gameOver) {
+          this.triggerGameOver();
+        } else {
+          const lifeWord = lifeOutcome.remainingLives === 1 ? "life" : "lives";
+          this.showStatusBanner(
+            `Wrong bubble! Pop #${result.expected} next \u2022 ${lifeOutcome.remainingLives} ${lifeWord} left`,
+            "warning",
+            1.6
+          );
+        }
       }
     }
 
@@ -2008,13 +2166,19 @@
     update(dt) {
       this.elapsed += dt;
       this.backdrop.update(dt);
-      this.updateEntities(dt);
+
+      if (!this.gameOverState.active) {
+        this.updateEntities(dt);
+      }
       this.updateTapRipples(dt);
       this.updatePopBursts(dt);
       this.updateStatusBanner(dt);
 
       if (this.levelCompleteState.active) {
         this.levelCompleteState.elapsed += dt;
+      }
+      if (this.gameOverState.active) {
+        this.gameOverState.elapsed += dt;
       }
     }
 
@@ -2095,9 +2259,11 @@
       this.renderTapRipples(ctx, reducedMotion);
       this.renderStatusBanner(ctx, reducedMotion);
 
-      // Layer 5: Level-completion state overlay (after all 5 bubbles popped)
+      // Layer 5: Level-completion or Game Over overlay
       if (this.levelCompleteState.active) {
         this.renderLevelCompleteOverlay(ctx, reducedMotion);
+      } else if (this.gameOverState.active) {
+        this.renderGameOverOverlay(ctx, reducedMotion);
       }
     }
 
@@ -2316,6 +2482,85 @@
     }
 
     /**
+     * Renders the Game Over overlay card when lives reach zero, preserving
+     * current score and level progress.
+     * @param {CanvasRenderingContext2D} ctx
+     * @param {boolean} reducedMotion
+     */
+    renderGameOverOverlay(ctx, reducedMotion) {
+      const { LOGICAL_WIDTH: w, LOGICAL_HEIGHT: h, COLORS } = CONFIG;
+      const fade = reducedMotion ? 1 : Math.min(this.gameOverState.elapsed / 0.32, 1);
+
+      ctx.save();
+      ctx.globalAlpha = fade;
+
+      ctx.fillStyle = "rgba(5, 9, 20, 0.74)";
+      ctx.fillRect(19, 19, w - 38, h - 38);
+
+      const cardW = 340;
+      const cardH = 232;
+      const cardX = (w - cardW) / 2;
+      const cardY = (h - cardH) / 2;
+
+      ctx.save();
+      ctx.shadowColor = "rgba(2, 6, 23, 0.8)";
+      ctx.shadowBlur = 30;
+      ctx.shadowOffsetY = 12;
+
+      this.traceRoundedRect(ctx, cardX, cardY, cardW, cardH, 22);
+      ctx.fillStyle = "rgba(15, 22, 46, 0.94)";
+      ctx.fill();
+      ctx.restore();
+
+      const borderGrad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
+      borderGrad.addColorStop(0, "rgba(251, 113, 133, 0.78)");
+      borderGrad.addColorStop(0.5, "rgba(168, 85, 247, 0.62)");
+      borderGrad.addColorStop(1, "rgba(34, 211, 238, 0.68)");
+      ctx.strokeStyle = borderGrad;
+      ctx.lineWidth = 2;
+      this.traceRoundedRect(ctx, cardX, cardY, cardW, cardH, 22);
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      // Preserved level badge
+      ctx.font = '700 11px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = "#fda4af";
+      ctx.fillText(
+        `LEVEL ${this.gameOverState.finalLevel} OF ${CONFIG.TOTAL_LEVELS}`,
+        w / 2,
+        cardY + 42
+      );
+
+      // Game Over heading
+      ctx.font = '800 28px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.fillText("GAME OVER", w / 2, cardY + 86);
+
+      // Preserved score readout
+      ctx.font = '700 16px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = COLORS.cyan;
+      ctx.fillText(`Final Score: ${this.gameOverState.finalScore}`, w / 2, cardY + 124);
+
+      // Mistakes summary
+      ctx.font = '500 13px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = COLORS.textSecondary;
+      ctx.fillText(
+        `Out of lives after ${this.gameOverState.mistakes} mistakes`,
+        w / 2,
+        cardY + 154
+      );
+
+      // Guidance note
+      ctx.font = '500 12px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = "rgba(148, 163, 184, 0.85)";
+      ctx.fillText("Use Back to Home to start a new game", w / 2, cardY + 194);
+
+      ctx.restore();
+    }
+
+    /**
      * Cross-browser rounded rectangle path helper.
      * @param {CanvasRenderingContext2D} ctx
      * @param {number} x
@@ -2373,6 +2618,9 @@
         pointsPerPop: CONFIG.POINTS_PER_POP,
         sequenceBonus: CONFIG.SEQUENCE_BONUS,
         totalLevels: CONFIG.TOTAL_LEVELS
+      });
+      this.lives = new LivesManager({
+        maxLives: CONFIG.DEFAULT_LIVES
       });
       this.hud = hud;
       this.input = new InputManager(canvas, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
@@ -2457,11 +2705,12 @@
     }
 
     /**
-     * Starts a completely new game from Level 1 with a fresh score of 0.
+     * Starts a completely new game from Level 1 with fresh score (0) and lives (3).
      */
     startNewGame() {
       this.levels.selectLevel(1);
       this.score.reset();
+      this.lives.reset();
       this.hud.reset();
       this.start();
     }
@@ -2666,6 +2915,7 @@
       InputManager,
       SequenceManager,
       ScoreManager,
+      LivesManager,
       WallCollisionSystem,
       SpriteCollisionSystem,
       engine,
