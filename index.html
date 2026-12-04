@@ -46,31 +46,57 @@
     </main>
 
     <footer class="landing-footer">
-      <p class="version-label">Version 0.2.0</p>
+      <p class="version-label">Version 0.3.0</p>
     </footer>
   </section>
 
-  <!-- Placeholder Game Screen Section -->
+  <!-- HTML5 Canvas Game Screen Section -->
   <section id="game-screen" class="screen game-screen" aria-label="Game Screen" hidden>
     <div class="app-shell">
-      <header class="game-header" aria-label="Game Header">
-        <div class="header-left">
-          <button id="back-to-menu-btn" class="back-btn" type="button" aria-label="Return to Landing Screen">
-            &larr; Menu
+      <header class="game-header" aria-label="Game Navigation and HUD">
+        <div class="game-topbar">
+          <button id="back-to-home-btn" class="back-btn" type="button" aria-label="Back to Home">
+            <span class="back-btn-icon" aria-hidden="true">&larr;</span>
+            <span>Back to Home</span>
           </button>
+
           <div class="brand">
             <span class="brand-dot" aria-hidden="true"></span>
             <h2 class="brand-title">BUBBLE BURST</h2>
           </div>
         </div>
-        <div class="status-pill" id="level-indicator" aria-live="polite">
-          <span class="status-label">Levels</span>
-          <span class="status-value">5</span>
+
+        <div class="game-hud" aria-label="Game Status HUD">
+          <div class="hud-item">
+            <span class="hud-label">Score</span>
+            <span class="hud-value" id="hud-score">0</span>
+          </div>
+
+          <div class="hud-item">
+            <span class="hud-label">Level</span>
+            <span class="hud-value" id="hud-level">1 / 5</span>
+          </div>
+
+          <div class="hud-item">
+            <span class="hud-label">Lives</span>
+            <span class="hud-value hud-lives" id="hud-lives" aria-label="3 Lives">
+              <span class="life-pip is-active" aria-hidden="true"></span>
+              <span class="life-pip is-active" aria-hidden="true"></span>
+              <span class="life-pip is-active" aria-hidden="true"></span>
+            </span>
+          </div>
+
+          <div class="hud-item hud-item--next">
+            <span class="hud-label">Next Bubble</span>
+            <span class="hud-next-preview" id="hud-next-bubble" aria-label="Next Bubble Placeholder">
+              <span class="next-bubble-placeholder" aria-hidden="true">--</span>
+            </span>
+          </div>
         </div>
       </header>
 
       <main class="stage-wrapper">
-        <section class="canvas-frame" aria-label="Game Viewport">
+        <section class="canvas-frame" aria-label="Game Canvas Area">
           <canvas id="game-canvas" width="480" height="720">
             Your browser does not support the HTML5 Canvas element.
           </canvas>
@@ -78,7 +104,7 @@
       </main>
 
       <footer class="game-footer">
-        <p class="footer-note">Bubble Burst &bull; v0.2.0 &bull; Canvas Ready</p>
+        <p class="footer-note">Bubble Burst &bull; v0.3.0 &bull; Stage Ready</p>
       </footer>
     </div>
   </section>
