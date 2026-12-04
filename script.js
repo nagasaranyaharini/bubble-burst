@@ -1,9 +1,9 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 13: Playable Level 2 (6 bubbles: 1 -> 2 -> 3 -> 4 -> 5 -> 6) with
- * increased speed, varied movement directions, Level 1 -> Level 2 progression,
- * and Level 3 unlock readiness.
+ * Phase 14: Playable Level 3 (7 bubbles: 1 -> 2 -> ... -> 7) with higher
+ * speeds, mixed curved/linear movement patterns, enhanced pop/warning glow,
+ * Level 1-3 progression, and Level 4 unlock readiness.
  */
 
 (function () {
@@ -14,7 +14,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.13.0",
+    VERSION: "0.14.0",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
     POINTS_PER_POP: 10,
@@ -108,6 +108,15 @@
       edge: "#022c22",
       rim: "rgba(167, 243, 208, 0.65)",
       glow: "rgba(16, 185, 129, 0.34)"
+    }),
+    Object.freeze({
+      name: "lime",
+      light: "#d9f99d",
+      base: "#84cc16",
+      deep: "#4d7c0f",
+      edge: "#1a2e05",
+      rim: "rgba(217, 249, 157, 0.68)",
+      glow: "rgba(132, 204, 22, 0.34)"
     })
   ]);
 
@@ -125,8 +134,8 @@
 
   /**
    * Scalable 5-level registry.
-   * Levels 1 and 2 are playable with reusable per-level difficulty settings;
-   * Levels 3-5 remain structured placeholders for upcoming phases.
+   * Levels 1-3 are playable with reusable per-level difficulty settings;
+   * Levels 4-5 remain structured placeholders for upcoming phases.
    */
   const LEVEL_CATALOG = Object.freeze([
     Object.freeze({
@@ -139,6 +148,7 @@
       baseSpeeds: Object.freeze([42, 46, 50, 54, 58]),
       speedJitter: 6,
       angleJitterDeg: 18,
+      movementPattern: "linear",
       resourcePath: "assets/resources/level-1.json"
     }),
     Object.freeze({
@@ -151,12 +161,20 @@
       baseSpeeds: Object.freeze([66, 74, 84, 92, 102, 112]),
       speedJitter: 14,
       angleJitterDeg: 32,
+      movementPattern: "linear",
       resourcePath: "assets/resources/level-2.json"
     }),
     Object.freeze({
       id: 3,
       name: "Level 3",
-      implemented: false,
+      subtitle: "Neon Vortex",
+      implemented: true,
+      bubbleCount: 7,
+      bubbleRadius: 34,
+      baseSpeeds: Object.freeze([94, 104, 114, 124, 134, 144, 154]),
+      speedJitter: 18,
+      angleJitterDeg: 40,
+      movementPattern: "mixed",
       resourcePath: "assets/resources/level-3.json"
     }),
     Object.freeze({
@@ -1643,15 +1661,32 @@
      * @param {number} options.y - Center Y in logical canvas coordinates
      * @param {number} [options.vx=0] - Horizontal velocity (logical px/s)
      * @param {number} [options.vy=0] - Vertical velocity (logical px/s)
+     * @param {number} [options.turnRate=0] - Optional angular wave turn rate (rad/s)
+     * @param {number} [options.turnFreq=0] - Optional wave oscillation frequency (rad/s)
+     * @param {number} [options.turnPhase=0] - Optional wave phase offset
      * @param {number} [options.radius]
      * @param {object} [options.palette]
      */
-    constructor({ number, x, y, vx = 0, vy = 0, radius = CONFIG.BUBBLE_RADIUS, palette }) {
+    constructor({
+      number,
+      x,
+      y,
+      vx = 0,
+      vy = 0,
+      turnRate = 0,
+      turnFreq = 0,
+      turnPhase = 0,
+      radius = CONFIG.BUBBLE_RADIUS,
+      palette
+    }) {
       this.number = number;
       this.x = x;
       this.y = y;
       this.vx = vx;
       this.vy = vy;
+      this.turnRate = turnRate;
+      this.turnFreq = turnFreq;
+      this.turnPhase = turnPhase;
       this.radius = radius;
       this.palette = palette || BUBBLE_PALETTES[(number - 1) % BUBBLE_PALETTES.length];
 
@@ -1723,6 +1758,18 @@
         return;
       }
       this.elapsed += dt;
+
+      if (this.turnRate > 0) {
+        const angleDelta =
+          Math.cos(this.elapsed * this.turnFreq + this.turnPhase) * this.turnRate * dt;
+        const cosA = Math.cos(angleDelta);
+        const sinA = Math.sin(angleDelta);
+        const nextVx = this.vx * cosA - this.vy * sinA;
+        const nextVy = this.vx * sinA + this.vy * cosA;
+        this.vx = nextVx;
+        this.vy = nextVy;
+      }
+
       this.x += this.vx * dt;
       this.y += this.vy * dt;
 
@@ -1943,6 +1990,30 @@
     }
 
     /**
+     * Generates movement pattern parameters (linear or curved S-wave) per bubble.
+     * @param {number} index
+     * @param {string} [movementPattern="linear"]
+     * @returns {{ turnRate: number, turnFreq: number, turnPhase: number }}
+     */
+    createMotionPattern(index, movementPattern = "linear") {
+      if (movementPattern === "mixed" && index % 2 === 0) {
+        return {
+          turnRate: 1.1 + (index % 3) * 0.28,
+          turnFreq: 1.65 + (index % 4) * 0.35,
+          turnPhase: index * 1.15
+        };
+      }
+      if (movementPattern === "wave") {
+        return {
+          turnRate: 1.25 + (index % 3) * 0.25,
+          turnFreq: 1.8 + (index % 3) * 0.3,
+          turnPhase: index * 0.95
+        };
+      }
+      return { turnRate: 0, turnFreq: 0, turnPhase: 0 };
+    }
+
+    /**
      * Spawns `count` bubbles numbered `1..count` without overlaps.
      * @param {number} [count=CONFIG.BUBBLE_COUNT]
      * @param {object} [options]
@@ -1950,6 +2021,7 @@
      * @param {readonly number[]} [options.baseSpeeds=CONFIG.BUBBLE_BASE_SPEEDS]
      * @param {number} [options.speedJitter=6]
      * @param {number} [options.angleJitterDeg=24]
+     * @param {string} [options.movementPattern="linear"]
      * @returns {Bubble[]}
      */
     spawnNumberedBubbles(count = CONFIG.BUBBLE_COUNT, options = {}) {
@@ -1957,6 +2029,7 @@
       const baseSpeeds = options.baseSpeeds || CONFIG.BUBBLE_BASE_SPEEDS;
       const speedJitter = options.speedJitter ?? 6;
       const angleJitterDeg = options.angleJitterDeg ?? 24;
+      const movementPattern = options.movementPattern || "linear";
       const safeInset = CONFIG.BUBBLE_SAFE_MARGIN + radius;
       const minX = safeInset;
       const maxX = this.canvasWidth - safeInset;
@@ -1970,6 +2043,7 @@
       for (let i = 0; i < count; i++) {
         const number = i + 1;
         const { vx, vy } = this.createVelocity(i, baseSpeeds, speedJitter, angleJitterDeg);
+        const motion = this.createMotionPattern(i, movementPattern);
         let placed = null;
 
         for (let attempt = 0; attempt < maxAttemptsPerBubble; attempt++) {
@@ -1983,6 +2057,9 @@
               y: candidateY,
               vx,
               vy,
+              turnRate: motion.turnRate,
+              turnFreq: motion.turnFreq,
+              turnPhase: motion.turnPhase,
               radius,
               palette: BUBBLE_PALETTES[i % BUBBLE_PALETTES.length]
             });
@@ -1999,7 +2076,8 @@
             radius,
             minDistance,
             vx,
-            vy
+            vy,
+            motion
           });
         }
 
@@ -2022,7 +2100,7 @@
     }
 
     findFallbackSlot(number, index, total, existing, bounds) {
-      const { minX, maxX, minY, maxY, radius, minDistance, vx, vy } = bounds;
+      const { minX, maxX, minY, maxY, radius, minDistance, vx, vy, motion } = bounds;
       const rows = Math.max(2, Math.ceil(total / 2));
       const cols = 2;
 
@@ -2037,6 +2115,9 @@
               y: fy,
               vx,
               vy,
+              turnRate: motion ? motion.turnRate : 0,
+              turnFreq: motion ? motion.turnFreq : 0,
+              turnPhase: motion ? motion.turnPhase : 0,
               radius,
               palette: BUBBLE_PALETTES[index % BUBBLE_PALETTES.length]
             });
@@ -2050,6 +2131,9 @@
         y: (minY + maxY) / 2,
         vx,
         vy,
+        turnRate: motion ? motion.turnRate : 0,
+        turnFreq: motion ? motion.turnFreq : 0,
+        turnPhase: motion ? motion.turnPhase : 0,
         radius,
         palette: BUBBLE_PALETTES[index % BUBBLE_PALETTES.length]
       });
@@ -2144,7 +2228,8 @@
         radius: levelConfig.bubbleRadius || CONFIG.BUBBLE_RADIUS,
         baseSpeeds: levelConfig.baseSpeeds || CONFIG.BUBBLE_BASE_SPEEDS,
         speedJitter: levelConfig.speedJitter ?? 6,
-        angleJitterDeg: levelConfig.angleJitterDeg ?? 24
+        angleJitterDeg: levelConfig.angleJitterDeg ?? 24,
+        movementPattern: levelConfig.movementPattern || "linear"
       });
       this.wallCollider.resolveAll(this.bubbles);
       this.engine.state = GameState.PLAYING;
@@ -2591,6 +2676,26 @@
         const burst = this.popBursts[i];
         const progress = Math.min(burst.age / burst.duration, 1);
         const alpha = 1 - progress;
+
+        // Soft ambient flash glow at pop center
+        const flashRadius = burst.startRadius + (burst.endRadius - burst.startRadius) * progress;
+        const flashGrad = ctx.createRadialGradient(
+          burst.x,
+          burst.y,
+          0,
+          burst.x,
+          burst.y,
+          flashRadius
+        );
+        flashGrad.addColorStop(0, burst.glowColor);
+        flashGrad.addColorStop(1, "transparent");
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.fillStyle = flashGrad;
+        ctx.beginPath();
+        ctx.arc(burst.x, burst.y, flashRadius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
 
         // Expanding shockwave ring
         const ringRadius =
