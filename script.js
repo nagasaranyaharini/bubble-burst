@@ -1,9 +1,9 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 07: Responsive mouse and touch interaction with exact canvas coordinate
- * scaling, scroll prevention, single-touch locking, bubble hit detection, and
- * smooth selection/tap feedback.
+ * Phase 08: Optimized circle-based sprite collision detection separate from
+ * rendering and movement, handling overlapping bubbles and preparing for
+ * ordered popping mechanics.
  */
 
 (function () {
@@ -14,7 +14,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.7.0",
+    VERSION: "0.8.0",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
     LOGICAL_WIDTH: 480,
@@ -925,6 +925,141 @@
   }
 
   /**
+   * Reusable circle-based collision detector between pointer coordinates and
+   * circular bubble sprites. Kept separate from rendering and movement logic,
+   * and prepared for future ordered popping mechanics.
+   */
+  class SpriteCollisionSystem {
+    /**
+     * Computes Euclidean distance between two points.
+     * @param {number} x1
+     * @param {number} y1
+     * @param {number} x2
+     * @param {number} y2
+     * @returns {number}
+     */
+    distance(x1, y1, x2, y2) {
+      return Math.hypot(x2 - x1, y2 - y1);
+    }
+
+    /**
+     * Checks whether `(px, py)` lies inside circle `(cx, cy, radius)` using
+     * fast AABB rejection before squared-distance evaluation.
+     * @param {number} px
+     * @param {number} py
+     * @param {number} cx
+     * @param {number} cy
+     * @param {number} radius
+     * @returns {boolean}
+     */
+    isPointInCircle(px, py, cx, cy, radius) {
+      const dx = px - cx;
+      const dy = py - cy;
+      if (Math.abs(dx) > radius || Math.abs(dy) > radius) {
+        return false;
+      }
+      return dx * dx + dy * dy <= radius * radius;
+    }
+
+    /**
+     * Finds the single topmost active sprite whose circle contains `(px, py)`.
+     * Reverse iteration (`length - 1` -> `0`) guarantees overlapping bubbles
+     * resolve consistently to the visually topmost sprite.
+     * @param {number} px
+     * @param {number} py
+     * @param {Bubble[]} sprites
+     * @returns {{ bubble: Bubble, index: number, distanceSq: number, distance: number } | null}
+     */
+    findTopmostHit(px, py, sprites) {
+      for (let i = sprites.length - 1; i >= 0; i--) {
+        const sprite = sprites[i];
+        if (!sprite || !sprite.active || sprite.popped) {
+          continue;
+        }
+
+        const r = sprite.radius;
+        const dx = px - sprite.x;
+        const dy = py - sprite.y;
+
+        if (Math.abs(dx) > r || Math.abs(dy) > r) {
+          continue;
+        }
+
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= r * r) {
+          return {
+            bubble: sprite,
+            index: i,
+            distanceSq: distSq,
+            distance: Math.sqrt(distSq)
+          };
+        }
+      }
+
+      return null;
+    }
+
+    /**
+     * Returns all active sprites containing `(px, py)` in topmost-first order.
+     * @param {number} px
+     * @param {number} py
+     * @param {Bubble[]} sprites
+     * @returns {Array<{ bubble: Bubble, index: number, distanceSq: number, distance: number }>}
+     */
+    findAllHits(px, py, sprites) {
+      const hits = [];
+      for (let i = sprites.length - 1; i >= 0; i--) {
+        const sprite = sprites[i];
+        if (!sprite || !sprite.active || sprite.popped) {
+          continue;
+        }
+
+        const r = sprite.radius;
+        const dx = px - sprite.x;
+        const dy = py - sprite.y;
+        if (Math.abs(dx) > r || Math.abs(dy) > r) {
+          continue;
+        }
+
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= r * r) {
+          hits.push({
+            bubble: sprite,
+            index: i,
+            distanceSq: distSq,
+            distance: Math.sqrt(distSq)
+          });
+        }
+      }
+      return hits;
+    }
+
+    /**
+     * Selection hook prepared for future ordered popping mechanics.
+     * Resolves the topmost colliding bubble and annotates whether it matches
+     * `expectedNumber` without performing sequence enforcement or popping yet.
+     * @param {number} px
+     * @param {number} py
+     * @param {Bubble[]} sprites
+     * @param {number | null} [expectedNumber=null]
+     * @returns {{ bubble: Bubble, index: number, distanceSq: number, distance: number, matchesExpected: boolean } | null}
+     */
+    detectSelection(px, py, sprites, expectedNumber = null) {
+      const hit = this.findTopmostHit(px, py, sprites);
+      if (!hit) {
+        return null;
+      }
+      return {
+        bubble: hit.bubble,
+        index: hit.index,
+        distanceSq: hit.distanceSq,
+        distance: hit.distance,
+        matchesExpected: expectedNumber === null ? true : hit.bubble.number === expectedNumber
+      };
+    }
+  }
+
+  /**
    * Reusable glossy numbered Bubble entity.
    * Integrates smooth continuous movement and boundary reflection inside update()
    * while keeping collision/popping hooks ready for future phases.
@@ -985,31 +1120,6 @@
      */
     triggerTapFeedback() {
       this.tapFeedbackTimer = this.tapFeedbackDuration;
-    }
-
-    /**
-     * Point-in-circle hit test used for pointer/touch selection and future popping.
-     * @param {number} px
-     * @param {number} py
-     * @returns {boolean}
-     */
-    containsPoint(px, py) {
-      const dx = px - this.x;
-      const dy = py - this.y;
-      return dx * dx + dy * dy <= this.radius * this.radius;
-    }
-
-    /**
-     * Circle-circle overlap test used for safe placement and future collisions.
-     * @param {Bubble} other
-     * @param {number} [padding]
-     * @returns {boolean}
-     */
-    intersects(other, padding = 0) {
-      const dx = other.x - this.x;
-      const dy = other.y - this.y;
-      const minDist = this.radius + other.radius + padding;
-      return dx * dx + dy * dy < minDist * minDist;
     }
 
     /**
@@ -1316,9 +1426,9 @@
   }
 
   /**
-   * Phase 07 HTML5 Canvas Game Scene.
+   * Phase 08 HTML5 Canvas Game Scene.
    * Separates backdrop, bubble movement, wall collision resolution,
-   * mouse/touch hit detection, and smooth selection feedback cleanly.
+   * circle-based sprite collision detection, and selection feedback cleanly.
    */
   class GameStageScene extends BaseScene {
     /**
@@ -1331,8 +1441,10 @@
       this.spawner = new BubbleSpawner(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
       this.playBounds = this.createBounds(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
       this.wallCollider = new WallCollisionSystem(this.playBounds);
+      this.spriteCollider = new SpriteCollisionSystem();
       this.bubbles = [];
       this.selectedBubble = null;
+      this.lastPointerType = "mouse";
       this.tapRipples = [];
 
       this.onCanvasTap = this.handlePointerTap.bind(this);
@@ -1352,6 +1464,7 @@
     enter() {
       this.engine.hud.reset();
       this.selectedBubble = null;
+      this.lastPointerType = "mouse";
       this.tapRipples = [];
       this.bubbles = this.spawner.spawnNumberedBubbles(CONFIG.BUBBLE_COUNT);
       this.wallCollider.resolveAll(this.bubbles);
@@ -1371,19 +1484,15 @@
     }
 
     /**
-     * Returns the topmost active bubble containing logical point `(x, y)`.
+     * Returns the topmost active bubble containing logical point `(x, y)`
+     * via the separate SpriteCollisionSystem.
      * @param {number} x
      * @param {number} y
      * @returns {Bubble | null}
      */
     findBubbleAt(x, y) {
-      for (let i = this.bubbles.length - 1; i >= 0; i--) {
-        const bubble = this.bubbles[i];
-        if (bubble.active && !bubble.popped && bubble.containsPoint(x, y)) {
-          return bubble;
-        }
-      }
-      return null;
+      const hit = this.spriteCollider.findTopmostHit(x, y, this.bubbles);
+      return hit ? hit.bubble : null;
     }
 
     clearSelection() {
@@ -1425,7 +1534,8 @@
     }
 
     /**
-     * Reusable click/touch selection handler using scaled logical coordinates.
+     * Reusable click/touch selection handler using circle-based collision detection.
+     * Clicks outside bubble boundaries do not register a bubble selection.
      * @param {{ x: number, y: number, inside: boolean }} point
      */
     handlePointerTap(point) {
@@ -1433,14 +1543,26 @@
         return;
       }
 
-      const hitBubble = this.findBubbleAt(point.x, point.y);
-      if (hitBubble) {
-        this.selectBubble(hitBubble);
-        this.spawnTapRipple(point.x, point.y, hitBubble.palette.rim);
+      const selection = this.spriteCollider.detectSelection(point.x, point.y, this.bubbles);
+      if (selection) {
+        this.selectBubble(selection.bubble);
+        this.spawnTapRipple(point.x, point.y, selection.bubble.palette.rim);
       } else {
         this.clearSelection();
-        this.spawnTapRipple(point.x, point.y, "rgba(34, 211, 238, 0.55)");
       }
+    }
+
+    /**
+     * Synchronizes hover state using live sprite positions and pointer coordinates.
+     * @param {number} x
+     * @param {number} y
+     */
+    refreshPointerHover(x, y) {
+      const hovered = this.findBubbleAt(x, y);
+      for (let i = 0; i < this.bubbles.length; i++) {
+        this.bubbles[i].setHovered(this.bubbles[i] === hovered);
+      }
+      this.engine.canvas.classList.toggle("is-hovering-bubble", hovered !== null);
     }
 
     /**
@@ -1449,16 +1571,13 @@
      * @param {string} pointerType
      */
     handlePointerMove(point, pointerType) {
-      if (!point || !point.inside || pointerType === "touch") {
+      this.lastPointerType = pointerType || "mouse";
+      if (!point || !point.inside || this.lastPointerType === "touch") {
         this.handlePointerLeave();
         return;
       }
 
-      const hovered = this.findBubbleAt(point.x, point.y);
-      for (let i = 0; i < this.bubbles.length; i++) {
-        this.bubbles[i].setHovered(this.bubbles[i] === hovered);
-      }
-      this.engine.canvas.classList.toggle("is-hovering-bubble", hovered !== null);
+      this.refreshPointerHover(point.x, point.y);
     }
 
     handlePointerLeave() {
@@ -1490,8 +1609,8 @@
     }
 
     /**
-     * Updates continuous bubble movement and delegates boundary bounce resolution
-     * to the separate WallCollisionSystem.
+     * Updates continuous bubble movement, resolves wall collisions, and keeps
+     * pointer hover collision accurate as bubbles glide beneath a stationary cursor.
      * @param {number} dt
      */
     updateEntities(dt) {
@@ -1499,6 +1618,10 @@
         this.bubbles[i].update(dt);
       }
       this.wallCollider.resolveAll(this.bubbles);
+
+      if (this.engine.input.pointer.active && this.lastPointerType !== "touch") {
+        this.refreshPointerHover(this.engine.input.pointer.x, this.engine.input.pointer.y);
+      }
     }
 
     updateTapRipples(dt) {
@@ -1877,6 +2000,7 @@
       Bubble,
       InputManager,
       WallCollisionSystem,
+      SpriteCollisionSystem,
       engine,
       hud,
       screens
