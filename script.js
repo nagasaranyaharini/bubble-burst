@@ -1,8 +1,8 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 04: Reusable glossy numbered Bubble sprites (1-5) with unique vibrant
- * colors, safe non-overlapping random placement, and modular draw/update hooks.
+ * Phase 05: Smooth continuous bubble movement animation with independent
+ * horizontal/vertical velocities and reliable canvas boundary containment.
  */
 
 (function () {
@@ -13,7 +13,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.4.0",
+    VERSION: "0.5.0",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
     LOGICAL_WIDTH: 480,
@@ -22,10 +22,13 @@
     TRANSITION_MS: 320,
     STAR_COUNT: 56,
     GLOW_ORB_COUNT: 5,
+    STAGE_PADDING: 22,
     BUBBLE_COUNT: 5,
     BUBBLE_RADIUS: 38,
     BUBBLE_SAFE_MARGIN: 30,
     BUBBLE_MIN_GAP: 26,
+    BUBBLE_BASE_SPEEDS: Object.freeze([62, 74, 86, 98, 110]),
+    BUBBLE_BASE_ANGLES_DEG: Object.freeze([32, 128, 218, 312, 68]),
     COLORS: Object.freeze({
       bgTop: "#060b1c",
       bgMid: "#0b142d",
@@ -637,8 +640,8 @@
 
   /**
    * Reusable glossy numbered Bubble entity.
-   * Structured with stationary Phase 04 rendering plus physics/collision/pop hooks
-   * ready for future phases.
+   * Integrates smooth continuous movement and boundary reflection inside update()
+   * while keeping collision/popping hooks ready for future phases.
    */
   class Bubble {
     /**
@@ -646,19 +649,21 @@
      * @param {number} options.number - Display number (1..5)
      * @param {number} options.x - Center X in logical canvas coordinates
      * @param {number} options.y - Center Y in logical canvas coordinates
+     * @param {number} [options.vx=0] - Horizontal velocity (logical px/s)
+     * @param {number} [options.vy=0] - Vertical velocity (logical px/s)
      * @param {number} [options.radius]
      * @param {object} [options.palette]
      */
-    constructor({ number, x, y, radius = CONFIG.BUBBLE_RADIUS, palette }) {
+    constructor({ number, x, y, vx = 0, vy = 0, radius = CONFIG.BUBBLE_RADIUS, palette }) {
       this.number = number;
       this.x = x;
       this.y = y;
+      this.vx = vx;
+      this.vy = vy;
       this.radius = radius;
       this.palette = palette || BUBBLE_PALETTES[(number - 1) % BUBBLE_PALETTES.length];
 
-      // Reserved properties for future movement, collision, and popping phases
-      this.vx = 0;
-      this.vy = 0;
+      // Reserved properties for future collision and popping phases
       this.scale = 1;
       this.alpha = 1;
       this.active = true;
@@ -693,14 +698,53 @@
     }
 
     /**
-     * Advances subtle ambient shimmer state without moving bubble coordinates.
+     * Advances bubble position smoothly using delta time and keeps it inside bounds.
      * @param {number} dt
+     * @param {{ left: number, top: number, right: number, bottom: number }} [bounds]
      */
-    update(dt) {
+    update(dt, bounds) {
       if (!this.active || this.popped) {
         return;
       }
       this.elapsed += dt;
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+
+      if (bounds) {
+        this.constrainToBounds(bounds);
+      }
+    }
+
+    /**
+     * Reflects velocity cleanly and clamps position inside safe playfield edges
+     * so bubbles never clip or get stuck along boundaries.
+     * @param {{ left: number, top: number, right: number, bottom: number }} bounds
+     */
+    constrainToBounds(bounds) {
+      const minX = bounds.left + this.radius;
+      const maxX = bounds.right - this.radius;
+      const minY = bounds.top + this.radius;
+      const maxY = bounds.bottom - this.radius;
+
+      if (this.x < minX) {
+        this.x = minX + Math.min(minX - this.x, maxX - minX);
+        this.vx = Math.abs(this.vx);
+      } else if (this.x > maxX) {
+        this.x = maxX - Math.min(this.x - maxX, maxX - minX);
+        this.vx = -Math.abs(this.vx);
+      }
+
+      if (this.y < minY) {
+        this.y = minY + Math.min(minY - this.y, maxY - minY);
+        this.vy = Math.abs(this.vy);
+      } else if (this.y > maxY) {
+        this.y = maxY - Math.min(this.y - maxY, maxY - minY);
+        this.vy = -Math.abs(this.vy);
+      }
+
+      // Final safety clamp to guarantee strict containment
+      this.x = Math.min(Math.max(this.x, minX), maxX);
+      this.y = Math.min(Math.max(this.y, minY), maxY);
     }
 
     /**
@@ -806,6 +850,33 @@
     }
 
     /**
+     * Generates an independent speed and non-axial direction for each bubble.
+     * @param {number} index
+     * @returns {{ vx: number, vy: number }}
+     */
+    createVelocity(index) {
+      const baseSpeed = CONFIG.BUBBLE_BASE_SPEEDS[index % CONFIG.BUBBLE_BASE_SPEEDS.length];
+      const speed = baseSpeed + (Math.random() * 10 - 5);
+      const baseAngleDeg =
+        CONFIG.BUBBLE_BASE_ANGLES_DEG[index % CONFIG.BUBBLE_BASE_ANGLES_DEG.length];
+      const angleRad = ((baseAngleDeg + (Math.random() * 24 - 12)) * Math.PI) / 180;
+
+      let vx = Math.cos(angleRad) * speed;
+      let vy = Math.sin(angleRad) * speed;
+
+      // Ensure clear motion along both axes so bubbles never crawl straight on one axis
+      const minAxisSpeed = 24;
+      if (Math.abs(vx) < minAxisSpeed) {
+        vx = (vx >= 0 ? 1 : -1) * minAxisSpeed;
+      }
+      if (Math.abs(vy) < minAxisSpeed) {
+        vy = (vy >= 0 ? 1 : -1) * minAxisSpeed;
+      }
+
+      return { vx, vy };
+    }
+
+    /**
      * Spawns `count` bubbles numbered `1..count` without overlaps.
      * @param {number} [count=CONFIG.BUBBLE_COUNT]
      * @returns {Bubble[]}
@@ -824,6 +895,7 @@
 
       for (let i = 0; i < count; i++) {
         const number = i + 1;
+        const { vx, vy } = this.createVelocity(i);
         let placed = null;
 
         for (let attempt = 0; attempt < maxAttemptsPerBubble; attempt++) {
@@ -835,6 +907,8 @@
               number,
               x: candidateX,
               y: candidateY,
+              vx,
+              vy,
               radius,
               palette: BUBBLE_PALETTES[i % BUBBLE_PALETTES.length]
             });
@@ -849,7 +923,9 @@
             minY,
             maxY,
             radius,
-            minDistance
+            minDistance,
+            vx,
+            vy
           });
         }
 
@@ -872,7 +948,7 @@
     }
 
     findFallbackSlot(number, index, total, existing, bounds) {
-      const { minX, maxX, minY, maxY, radius, minDistance } = bounds;
+      const { minX, maxX, minY, maxY, radius, minDistance, vx, vy } = bounds;
       const rows = Math.max(2, Math.ceil(total / 2));
       const cols = 2;
 
@@ -885,6 +961,8 @@
               number,
               x: fx,
               y: fy,
+              vx,
+              vy,
               radius,
               palette: BUBBLE_PALETTES[index % BUBBLE_PALETTES.length]
             });
@@ -896,6 +974,8 @@
         number,
         x: (minX + maxX) / 2,
         y: (minY + maxY) / 2,
+        vx,
+        vy,
         radius,
         palette: BUBBLE_PALETTES[index % BUBBLE_PALETTES.length]
       });
@@ -903,8 +983,8 @@
   }
 
   /**
-   * Phase 04 HTML5 Canvas Game Scene.
-   * Separates backdrop, bubble sprite entities, and stage framing cleanly.
+   * Phase 05 HTML5 Canvas Game Scene.
+   * Separates backdrop, continuous bubble movement/rendering, and stage framing cleanly.
    */
   class GameStageScene extends BaseScene {
     /**
@@ -915,6 +995,12 @@
       this.elapsed = 0;
       this.backdrop = new BackdropRenderer(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
       this.spawner = new BubbleSpawner(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
+      this.playBounds = Object.freeze({
+        left: CONFIG.STAGE_PADDING,
+        top: CONFIG.STAGE_PADDING,
+        right: CONFIG.LOGICAL_WIDTH - CONFIG.STAGE_PADDING,
+        bottom: CONFIG.LOGICAL_HEIGHT - CONFIG.STAGE_PADDING
+      });
       this.bubbles = [];
     }
 
@@ -933,12 +1019,12 @@
     }
 
     /**
-     * Updates bubble entities (ambient shimmer only in Phase 04; no movement yet).
+     * Updates continuous bubble movement and boundary containment.
      * @param {number} dt
      */
     updateEntities(dt) {
       for (let i = 0; i < this.bubbles.length; i++) {
-        this.bubbles[i].update(dt);
+        this.bubbles[i].update(dt, this.playBounds);
       }
     }
 
