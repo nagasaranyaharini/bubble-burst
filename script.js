@@ -1,9 +1,9 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 15: Playable Level 4 (8 bubbles: 1 -> 2 -> ... -> 8) with advanced
- * speed, dynamic wave/surge movement patterns, Level 1-4 progression, and
- * Level 5 unlock readiness.
+ * Phase 16: Playable Level 5 Final Gameplay (10 bubbles: 1 -> ... -> 10) with
+ * highest speed, apex wave/surge patterns, complete 5-level progression, and
+ * special final-level Victory completion screen.
  */
 
 (function () {
@@ -14,7 +14,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.15.0",
+    VERSION: "0.16.0",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
     POINTS_PER_POP: 10,
@@ -126,6 +126,24 @@
       edge: "#1e1b4b",
       rim: "rgba(199, 210, 254, 0.68)",
       glow: "rgba(99, 102, 241, 0.36)"
+    }),
+    Object.freeze({
+      name: "coral",
+      light: "#fed7aa",
+      base: "#f97316",
+      deep: "#c2410c",
+      edge: "#431407",
+      rim: "rgba(254, 215, 170, 0.68)",
+      glow: "rgba(249, 115, 22, 0.36)"
+    }),
+    Object.freeze({
+      name: "fuchsia",
+      light: "#f5d0fe",
+      base: "#d946ef",
+      deep: "#a21caf",
+      edge: "#4a044e",
+      rim: "rgba(245, 208, 254, 0.7)",
+      glow: "rgba(217, 70, 239, 0.38)"
     })
   ]);
 
@@ -138,13 +156,14 @@
     READY: "ready",
     PLAYING: "playing",
     LEVEL_COMPLETE: "level_complete",
+    VICTORY: "victory",
     GAME_OVER: "game_over"
   });
 
   /**
    * Scalable 5-level registry.
-   * Levels 1-4 are playable with reusable per-level difficulty settings;
-   * Level 5 remains a structured placeholder for the final phase.
+   * Contains all 5 playable levels (Levels 1 through 5) with escalating speeds,
+   * bubble counts, and movement patterns.
    */
   const LEVEL_CATALOG = Object.freeze([
     Object.freeze({
@@ -202,7 +221,14 @@
     Object.freeze({
       id: 5,
       name: "Level 5",
-      implemented: false,
+      subtitle: "Apex Finale",
+      implemented: true,
+      bubbleCount: 10,
+      bubbleRadius: 28,
+      baseSpeeds: Object.freeze([148, 158, 168, 178, 188, 198, 208, 218, 228, 238]),
+      speedJitter: 24,
+      angleJitterDeg: 56,
+      movementPattern: "apex",
       resourcePath: "assets/resources/level-5.json"
     })
   ]);
@@ -1116,15 +1142,24 @@
         return;
       }
 
+      const isFinalLevel = !hasNextLevel;
+      this.overlayEl.classList.toggle("is-final-level", isFinalLevel);
+
       if (this.badgeEl) {
-        this.badgeEl.textContent = `LEVEL ${levelNumber} OF ${totalLevels}`;
+        this.badgeEl.textContent = isFinalLevel
+          ? `FINAL LEVEL ${levelNumber} OF ${totalLevels}`
+          : `LEVEL ${levelNumber} OF ${totalLevels}`;
       }
       if (this.titleEl) {
-        this.titleEl.textContent = `${levelName} Complete!`;
+        this.titleEl.textContent = isFinalLevel
+          ? "All 5 Levels Conquered!"
+          : `${levelName} Complete!`;
       }
       if (this.summaryEl) {
         const count = bubbleCount || CONFIG.BUBBLE_COUNT;
-        this.summaryEl.textContent = `All ${count} bubbles popped in order \u2022 +${CONFIG.SEQUENCE_BONUS} Bonus!`;
+        this.summaryEl.textContent = isFinalLevel
+          ? `All ${count} final-stage bubbles popped in order \u2022 +${CONFIG.SEQUENCE_BONUS} Victory Bonus!`
+          : `All ${count} bubbles popped in order \u2022 +${CONFIG.SEQUENCE_BONUS} Bonus!`;
       }
       if (this.scoreEl) {
         this.scoreEl.textContent = String(score);
@@ -1144,7 +1179,7 @@
         this.continueBtn.disabled = false;
         this.continueBtn.textContent = hasNextLevel
           ? `Continue to Level ${levelNumber + 1}`
-          : "Finish Game";
+          : "Finish & Claim Victory";
       }
       if (this.noteEl) {
         this.noteEl.textContent = "";
@@ -1175,7 +1210,7 @@
       if (!this.overlayEl) {
         return;
       }
-      this.overlayEl.classList.remove("is-visible");
+      this.overlayEl.classList.remove("is-visible", "is-final-level");
       this.overlayEl.hidden = true;
       this.transitionLocked = false;
       if (this.continueBtn) {
@@ -2021,6 +2056,16 @@
      * @returns {{ turnRate: number, turnFreq: number, turnPhase: number, speedPulseAmp: number, speedPulseFreq: number }}
      */
     createMotionPattern(index, movementPattern = "linear") {
+      if (movementPattern === "apex") {
+        const directionSign = index % 2 === 0 ? 1 : -1;
+        return {
+          turnRate: directionSign * (1.65 + (index % 5) * 0.2),
+          turnFreq: 2.3 + (index % 4) * 0.35,
+          turnPhase: index * 0.78,
+          speedPulseAmp: 0.14 + (index % 3) * 0.04,
+          speedPulseFreq: 2.4 + (index % 4) * 0.35
+        };
+      }
       if (movementPattern === "dynamic") {
         const directionSign = index % 2 === 0 ? 1 : -1;
         return {
@@ -3100,7 +3145,7 @@
 
     /**
      * Unlocks and transitions to the next level when Continue is clicked,
-     * preventing repeated clicks and invalid level transitions.
+     * or finishes the 5-level run with a locked Victory state after Level 5.
      */
     prepareNextLevel() {
       if (this.isTransitioningLevel || this.state !== GameState.LEVEL_COMPLETE) {
@@ -3109,7 +3154,13 @@
       this.isTransitioningLevel = true;
 
       if (!this.levels.hasNextLevel()) {
-        this.isTransitioningLevel = false;
+        this.state = GameState.VICTORY;
+        if (this.levelModal) {
+          this.levelModal.setTransitioningState(
+            "Victory Claimed!",
+            "All 5 levels conquered! Final results screen arrives in the next phase."
+          );
+        }
         return;
       }
 
