@@ -641,6 +641,15 @@ body {
   box-shadow:
     0 6px 20px rgba(2, 6, 23, 0.35),
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.hud-item--score.is-scoring {
+  border-color: rgba(34, 211, 238, 0.55);
+  box-shadow:
+    0 6px 22px rgba(2, 6, 23, 0.45),
+    0 0 18px rgba(34, 211, 238, 0.24),
+    inset 0 1px 0 rgba(165, 243, 252, 0.16);
 }
 
 .hud-label {
@@ -658,6 +667,31 @@ body {
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
+}
+
+.hud-value--score {
+  display: inline-block;
+  transition: color 0.25s ease;
+}
+
+.hud-value--score.is-bumped {
+  animation: scoreBump 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes scoreBump {
+  0% {
+    transform: scale(1);
+    color: var(--text-primary);
+  }
+  40% {
+    transform: scale(1.22);
+    color: var(--accent-cyan);
+    text-shadow: 0 0 12px rgba(34, 211, 238, 0.55);
+  }
+  100% {
+    transform: scale(1);
+    color: var(--text-primary);
+  }
 }
 
 .hud-lives {
@@ -894,7 +928,8 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bubble {
+  .bubble,
+  .hud-value--score.is-bumped {
     animation: none;
   }
 

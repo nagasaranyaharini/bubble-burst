@@ -1,9 +1,9 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 09: Required bubble popping sequence (1 -> 2 -> 3 -> 4 -> 5) with
- * positive pop bursts, incorrect-selection warning feedback, HUD next-bubble
- * tracking, and locked level-completion state prepared for 5 levels.
+ * Phase 10: Centralized score tracking system awarding 10 points per correct
+ * pop and a 50-point sequence completion bonus, with animated HUD updates,
+ * deduplicated scoring, level persistence, and new-game reset.
  */
 
 (function () {
@@ -14,9 +14,11 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.9.0",
+    VERSION: "0.10.0",
     TOTAL_LEVELS: 5,
     DEFAULT_LIVES: 3,
+    POINTS_PER_POP: 10,
+    SEQUENCE_BONUS: 50,
     LOGICAL_WIDTH: 480,
     LOGICAL_HEIGHT: 720,
     MAX_DELTA_SECONDS: 0.05,
@@ -282,6 +284,101 @@
         poppedNumber: bubble.number,
         completed: this.completed
       };
+    }
+  }
+
+  /**
+   * Centralized score management system prepared for 5 playable levels.
+   * Awards 10 points per valid pop and +50 bonus upon completing a 5-bubble sequence,
+   * prevents duplicate scoring per pop, preserves score across levels, and resets
+   * only when starting a completely new game.
+   */
+  class ScoreManager {
+    /**
+     * @param {object} [options]
+     * @param {number} [options.pointsPerPop=CONFIG.POINTS_PER_POP]
+     * @param {number} [options.sequenceBonus=CONFIG.SEQUENCE_BONUS]
+     * @param {number} [options.totalLevels=CONFIG.TOTAL_LEVELS]
+     */
+    constructor({
+      pointsPerPop = CONFIG.POINTS_PER_POP,
+      sequenceBonus = CONFIG.SEQUENCE_BONUS,
+      totalLevels = CONFIG.TOTAL_LEVELS
+    } = {}) {
+      this.pointsPerPop = pointsPerPop;
+      this.sequenceBonus = sequenceBonus;
+      this.totalLevels = totalLevels;
+
+      this.score = 0;
+      this.levelScores = new Map();
+      this.awardedPops = new Set();
+      this.awardedBonuses = new Set();
+    }
+
+    get currentScore() {
+      return this.score;
+    }
+
+    /**
+     * Returns points earned in a specific 1-based level (1..5).
+     * @param {number} levelNumber
+     * @returns {number}
+     */
+    getLevelScore(levelNumber) {
+      return this.levelScores.get(levelNumber) || 0;
+    }
+
+    /**
+     * Awards 10 points for a valid pop and +50 bonus when the level sequence completes.
+     * Deduplicates by `(levelNumber, bubbleNumber)` so one pop cannot score twice.
+     * @param {object} params
+     * @param {number} params.levelNumber
+     * @param {number} params.bubbleNumber
+     * @param {boolean} params.sequenceCompleted
+     * @returns {{ awarded: number, popPoints: number, bonusPoints: number, totalScore: number }}
+     */
+    awardCorrectPop({ levelNumber, bubbleNumber, sequenceCompleted }) {
+      const clampedLevel = Math.min(Math.max(levelNumber, 1), this.totalLevels);
+      const popKey = `${clampedLevel}:${bubbleNumber}`;
+
+      if (this.awardedPops.has(popKey)) {
+        return {
+          awarded: 0,
+          popPoints: 0,
+          bonusPoints: 0,
+          totalScore: this.score
+        };
+      }
+
+      this.awardedPops.add(popKey);
+      const popPoints = this.pointsPerPop;
+      let bonusPoints = 0;
+
+      if (sequenceCompleted && !this.awardedBonuses.has(clampedLevel)) {
+        this.awardedBonuses.add(clampedLevel);
+        bonusPoints = this.sequenceBonus;
+      }
+
+      const awarded = popPoints + bonusPoints;
+      this.score += awarded;
+      this.levelScores.set(clampedLevel, this.getLevelScore(clampedLevel) + awarded);
+
+      return {
+        awarded,
+        popPoints,
+        bonusPoints,
+        totalScore: this.score
+      };
+    }
+
+    /**
+     * Resets all score state ONLY when starting a completely new game.
+     */
+    reset() {
+      this.score = 0;
+      this.levelScores.clear();
+      this.awardedPops.clear();
+      this.awardedBonuses.clear();
     }
   }
 
@@ -606,17 +703,44 @@
      */
     constructor({ scoreEl, levelEl, livesEl, nextBubbleEl }) {
       this.scoreEl = scoreEl;
+      this.scoreCardEl = scoreEl ? scoreEl.closest(".hud-item--score") : null;
       this.levelEl = levelEl;
       this.livesEl = livesEl;
       this.nextBubbleEl = nextBubbleEl;
+      this.scoreAnimTimer = null;
     }
 
     /**
+     * Updates the HUD score and optionally triggers a subtle increase animation.
      * @param {number} score
+     * @param {boolean} [animate=false]
      */
-    setScore(score) {
-      if (this.scoreEl) {
-        this.scoreEl.textContent = String(score);
+    setScore(score, animate = false) {
+      if (!this.scoreEl) {
+        return;
+      }
+
+      this.scoreEl.textContent = String(score);
+
+      if (animate) {
+        this.scoreEl.classList.remove("is-bumped");
+        void this.scoreEl.offsetWidth;
+        this.scoreEl.classList.add("is-bumped");
+
+        if (this.scoreCardEl) {
+          this.scoreCardEl.classList.add("is-scoring");
+          window.clearTimeout(this.scoreAnimTimer);
+          this.scoreAnimTimer = window.setTimeout(() => {
+            if (this.scoreCardEl) {
+              this.scoreCardEl.classList.remove("is-scoring");
+            }
+          }, 420);
+        }
+      } else {
+        this.scoreEl.classList.remove("is-bumped");
+        if (this.scoreCardEl) {
+          this.scoreCardEl.classList.remove("is-scoring");
+        }
       }
     }
 
@@ -689,7 +813,7 @@
     }
 
     reset() {
-      this.setScore(0);
+      this.setScore(0, false);
       this.setLevel(1, CONFIG.TOTAL_LEVELS);
       this.setLives(CONFIG.DEFAULT_LIVES);
       this.setNextBubble(null);
@@ -1628,8 +1752,10 @@
       const levelNumber = this.engine.levels.currentLevelNumber;
       this.sequence.reset(levelNumber);
 
-      this.engine.hud.reset();
+      // Preserve existing score across levels; reset happens only on startNewGame()
+      this.engine.hud.setScore(this.engine.score.currentScore, false);
       this.engine.hud.setLevel(this.sequence.currentLevel, this.sequence.totalLevels);
+      this.engine.hud.setLives(CONFIG.DEFAULT_LIVES);
       this.engine.hud.setNextBubble(this.sequence.nextExpectedNumber);
 
       this.selectedBubble = null;
@@ -1680,10 +1806,12 @@
     }
 
     /**
-     * Spawns positive burst droplets, shockwave ring, and floating label on correct pop.
+     * Spawns positive burst droplets, shockwave ring, and floating points label on correct pop.
      * @param {Bubble} bubble
+     * @param {number} [awardedPoints=CONFIG.POINTS_PER_POP]
+     * @param {number} [bonusPoints=0]
      */
-    spawnPopBurst(bubble) {
+    spawnPopBurst(bubble, awardedPoints = CONFIG.POINTS_PER_POP, bonusPoints = 0) {
       const particles = [];
       const count = 14;
       for (let i = 0; i < count; i++) {
@@ -1699,16 +1827,21 @@
         });
       }
 
+      const label =
+        bonusPoints > 0
+          ? `+${awardedPoints} (+${bonusPoints} Bonus!)`
+          : `+${awardedPoints}`;
+
       this.popBursts.push({
         x: bubble.x,
         y: bubble.y,
-        label: `#${bubble.number} Popped!`,
+        label,
         ringColor: bubble.palette.rim,
         glowColor: bubble.palette.glow,
         startRadius: bubble.radius * 0.75,
         endRadius: bubble.radius * 2.15,
         age: 0,
-        duration: 0.55,
+        duration: bonusPoints > 0 ? 0.75 : 0.55,
         particles
       });
     }
@@ -1783,18 +1916,28 @@
       const result = this.sequence.attemptPop(hitBubble);
 
       if (result.accepted) {
-        this.spawnPopBurst(hitBubble);
+        const scoreResult = this.engine.score.awardCorrectPop({
+          levelNumber: this.sequence.currentLevel,
+          bubbleNumber: result.poppedNumber,
+          sequenceCompleted: result.completed
+        });
+
+        this.spawnPopBurst(hitBubble, scoreResult.awarded, scoreResult.bonusPoints);
         this.spawnTapRipple(point.x, point.y, hitBubble.palette.rim);
         hitBubble.markPopped();
         this.bubbles = this.bubbles.filter((bubble) => !bubble.popped && bubble.active);
         this.clearSelection();
+
+        if (scoreResult.awarded > 0) {
+          this.engine.hud.setScore(scoreResult.totalScore, true);
+        }
 
         if (result.completed) {
           this.engine.hud.setNextBubble("✓");
           this.triggerLevelComplete();
         } else {
           this.engine.hud.setNextBubble(result.expected);
-          this.showStatusBanner(`Great! Pop #${result.expected} next`, "positive", 0.95);
+          this.showStatusBanner(`+${scoreResult.awarded} pts \u2022 Pop #${result.expected} next`, "positive", 0.95);
         }
       } else {
         hitBubble.triggerWarningFeedback();
@@ -2147,7 +2290,11 @@
       // Summary line
       ctx.font = '500 14px "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = COLORS.textSecondary;
-      ctx.fillText("All 5 bubbles popped in perfect order", w / 2, cardY + 122);
+      ctx.fillText(
+        `Score: ${this.engine.score.currentScore} (+${CONFIG.SEQUENCE_BONUS} Sequence Bonus!)`,
+        w / 2,
+        cardY + 122
+      );
 
       // 5 completed level dots
       const dotSpacing = 24;
@@ -2222,6 +2369,11 @@
       this.state = GameState.BOOT;
       this.assets = new AssetManager();
       this.levels = new LevelManager(LEVEL_CATALOG);
+      this.score = new ScoreManager({
+        pointsPerPop: CONFIG.POINTS_PER_POP,
+        sequenceBonus: CONFIG.SEQUENCE_BONUS,
+        totalLevels: CONFIG.TOTAL_LEVELS
+      });
       this.hud = hud;
       this.input = new InputManager(canvas, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
       this.scenes = new Map();
@@ -2302,6 +2454,16 @@
         this.activeScene.onResize(CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
         this.activeScene.render(this.ctx);
       }
+    }
+
+    /**
+     * Starts a completely new game from Level 1 with a fresh score of 0.
+     */
+    startNewGame() {
+      this.levels.selectLevel(1);
+      this.score.reset();
+      this.hud.reset();
+      this.start();
     }
 
     /**
@@ -2407,7 +2569,7 @@
       }
 
       this.transitionTo(this.landingScreen, this.gameScreen, "game", () => {
-        this.engine.start();
+        this.engine.startNewGame();
       });
     }
 
@@ -2503,6 +2665,7 @@
       Bubble,
       InputManager,
       SequenceManager,
+      ScoreManager,
       WallCollisionSystem,
       SpriteCollisionSystem,
       engine,
