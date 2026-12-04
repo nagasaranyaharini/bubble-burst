@@ -46,8 +46,88 @@
     </main>
 
     <footer class="landing-footer">
-      <p class="version-label">Version 0.16.0</p>
+      <p class="version-label">Version 0.17.0</p>
     </footer>
+  </section>
+
+  <!-- Level Selection & Progression Screen (Phase 17) -->
+  <section id="level-select-screen" class="screen level-select-screen" aria-label="Level Selection Screen" hidden>
+    <div class="levels-shell">
+      <header class="levels-topbar" aria-label="Level Selection Navigation">
+        <button id="levels-back-btn" class="back-btn" type="button" aria-label="Back to Landing Screen">
+          <span class="back-btn-icon" aria-hidden="true">&larr;</span>
+          <span>Back</span>
+        </button>
+
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h2 class="brand-title">SELECT LEVEL</h2>
+        </div>
+
+        <button id="restart-game-btn" class="restart-btn" type="button">
+          Restart Game
+        </button>
+      </header>
+
+      <section class="progression-panel" aria-label="Overall Progress and Scores">
+        <div class="progression-stats">
+          <div class="prog-stat">
+            <span class="prog-label">Highest Score</span>
+            <span class="prog-value" id="best-score-value">0</span>
+          </div>
+          <div class="prog-stat">
+            <span class="prog-label">Current Score</span>
+            <span class="prog-value prog-value--accent" id="current-score-value">0</span>
+          </div>
+          <div class="prog-stat">
+            <span class="prog-label">Overall Progress</span>
+            <span class="prog-value" id="progress-value">0 / 5 Completed</span>
+          </div>
+        </div>
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-fill" id="progress-bar-fill"></div>
+        </div>
+      </section>
+
+      <main class="levels-main">
+        <div id="level-cards-grid" class="level-cards-grid" role="list" aria-label="5 Playable Levels"></div>
+      </main>
+
+      <footer class="levels-actions" aria-label="Level Actions">
+        <button id="play-selected-btn" class="levels-action-btn levels-action-btn--primary" type="button">
+          Play Level 1
+        </button>
+        <button id="continue-progress-btn" class="levels-action-btn levels-action-btn--secondary" type="button">
+          Continue
+        </button>
+      </footer>
+    </div>
+
+    <!-- Restart Game Confirmation Dialog -->
+    <div
+      id="restart-confirm-overlay"
+      class="confirm-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="restart-confirm-title"
+      hidden
+    >
+      <div class="confirm-card">
+        <span class="confirm-badge">Confirm Restart</span>
+        <h3 id="restart-confirm-title" class="confirm-title">Restart Game?</h3>
+        <p class="confirm-text">
+          This will reset all unlocked levels, scores, and lives back to Level 1.
+        </p>
+        <div class="confirm-actions">
+          <button id="cancel-restart-btn" class="confirm-btn confirm-btn--cancel" type="button">
+            Cancel
+          </button>
+          <button id="confirm-restart-btn" class="confirm-btn confirm-btn--danger" type="button">
+            Reset Progress
+          </button>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- HTML5 Canvas Game Screen Section -->
@@ -55,9 +135,9 @@
     <div class="app-shell">
       <header class="game-header" aria-label="Game Navigation and HUD">
         <div class="game-topbar">
-          <button id="back-to-home-btn" class="back-btn" type="button" aria-label="Back to Home">
+          <button id="back-to-home-btn" class="back-btn" type="button" aria-label="Back to Level Selection">
             <span class="back-btn-icon" aria-hidden="true">&larr;</span>
-            <span>Back to Home</span>
+            <span>Back to Levels</span>
           </button>
 
           <div class="brand">
@@ -158,7 +238,7 @@
       </main>
 
       <footer class="game-footer">
-        <p class="footer-note">Bubble Burst &bull; v0.16.0 &bull; 5-Level Arcade</p>
+        <p class="footer-note">Bubble Burst &bull; v0.17.0 &bull; 5-Level Arcade</p>
       </footer>
     </div>
   </section>
