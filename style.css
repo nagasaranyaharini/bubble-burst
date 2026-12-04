@@ -67,6 +67,7 @@ body {
   position: fixed;
   inset: 0;
   width: 100%;
+  height: 100vh;
   height: 100dvh;
   opacity: 0;
   transform: scale(0.985);
@@ -509,6 +510,7 @@ body {
 
 .app-shell {
   width: 100%;
+  height: 100vh;
   height: 100dvh;
   max-width: 960px;
   padding: var(--shell-padding);
@@ -2062,6 +2064,18 @@ body {
   outline-offset: 2px;
 }
 
+.back-btn,
+.play-btn,
+.audio-toggle-btn,
+.level-card,
+.levels-action-btn,
+.confirm-btn,
+.stage-continue-btn,
+.result-link-btn,
+.restart-btn {
+  touch-action: manipulation;
+}
+
 @media (max-width: 1024px) {
   .level-cards-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2198,9 +2212,30 @@ body {
   .footer-note {
     font-size: 0.68rem;
   }
+
+  .hud-score-delta {
+    top: 2px;
+    right: 5px;
+    font-size: 0.56rem;
+  }
+
+  .landing-audio-bar {
+    top: max(10px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    gap: 6px;
+  }
 }
 
 @media (max-height: 580px) {
+  .result-screen,
+  .level-select-screen {
+    padding: 10px 14px;
+  }
+
+  .result-card {
+    gap: 10px;
+    padding: 16px 18px;
+  }
   .landing-content {
     padding: 8px 12px;
   }

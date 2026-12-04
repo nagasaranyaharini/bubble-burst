@@ -1,10 +1,9 @@
 /**
  * Bubble Burst — Application, Screen Navigation & HTML5 Canvas Game Scene
  *
- * Phase 19: Game Over & Final Victory Screens — animated score summaries,
- * celebratory victory particles, Replay/Restart/Home navigation, strict
- * separation between saved progress (localStorage) and current-run state,
- * and duplicate-score-safe run resets.
+ * Phase 20: Final Testing, Optimization & UI Polish — 5 playable levels,
+ * cached static backdrop layer, blur-safe touch/pointer input, responsive scaling,
+ * Web Audio SFX & music controls, and separated persistent progress.
  */
 
 (function () {
@@ -15,7 +14,7 @@
    */
   const CONFIG = Object.freeze({
     TITLE: "Bubble Burst",
-    VERSION: "0.19.0",
+    VERSION: "0.20.0",
     STORAGE_KEY: "bubble_burst_progress_v1",
     AUDIO_STORAGE_KEY: "bubble_burst_audio_v1",
     TOTAL_LEVELS: 5,
@@ -1506,6 +1505,7 @@
       this.onPointerDown = this.handlePointerDown.bind(this);
       this.onPointerUp = this.handlePointerUp.bind(this);
       this.onPointerLeave = this.handlePointerLeave.bind(this);
+      this.onWindowBlur = this.handleWindowBlur.bind(this);
       this.onTouchPrevent = this.preventTouchDefault.bind(this);
       this.onLegacyMouseDown = this.handleLegacyMouseDown.bind(this);
       this.onLegacyMouseMove = this.handleLegacyMouseMove.bind(this);
@@ -1602,6 +1602,7 @@
         window.addEventListener("touchend", this.onLegacyTouchEnd);
         window.addEventListener("touchcancel", this.onLegacyTouchEnd);
       }
+      window.addEventListener("blur", this.onWindowBlur);
 
       this.isBound = true;
     }
@@ -1629,11 +1630,21 @@
         window.removeEventListener("touchend", this.onLegacyTouchEnd);
         window.removeEventListener("touchcancel", this.onLegacyTouchEnd);
       }
+      window.removeEventListener("blur", this.onWindowBlur);
 
       this.activePointerId = null;
       this.pointer.active = false;
       this.pointer.down = false;
       this.isBound = false;
+    }
+
+    handleWindowBlur() {
+      this.activePointerId = null;
+      this.pointer.active = false;
+      this.pointer.down = false;
+      if (this.handlers.onLeave) {
+        this.handlers.onLeave();
+      }
     }
 
     preventTouchDefault(event) {
@@ -2131,6 +2142,36 @@
       this.elapsed = 0;
       this.stars = this.createStars(CONFIG.STAR_COUNT);
       this.glowOrbs = this.createGlowOrbs(CONFIG.GLOW_ORB_COUNT);
+      this.staticLayerCanvas = this.createStaticLayer();
+    }
+
+    /**
+     * Pre-renders the static base gradient and subtle coordinate grid once to
+     * minimize per-frame Canvas gradient/stroke work across desktop and mobile.
+     * @returns {HTMLCanvasElement | null}
+     */
+    createStaticLayer() {
+      if (typeof document === "undefined" || typeof document.createElement !== "function") {
+        return null;
+      }
+      const offscreen = document.createElement("canvas");
+      offscreen.width = this.width;
+      offscreen.height = this.height;
+      const octx = offscreen.getContext("2d");
+      if (!octx) {
+        return null;
+      }
+
+      const colors = CONFIG.COLORS;
+      const bg = octx.createLinearGradient(0, 0, 0, this.height);
+      bg.addColorStop(0, colors.bgTop);
+      bg.addColorStop(0.55, colors.bgMid);
+      bg.addColorStop(1, colors.bgBottom);
+      octx.fillStyle = bg;
+      octx.fillRect(0, 0, this.width, this.height);
+
+      this.renderSubtleGrid(octx, this.width, this.height, colors.gridLine);
+      return offscreen;
     }
 
     /**
@@ -2217,13 +2258,18 @@
       const colors = CONFIG.COLORS;
       const t = reducedMotion ? 0 : this.elapsed;
 
-      // 1. Base dark navy vertical gradient
-      const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, colors.bgTop);
-      bg.addColorStop(0.55, colors.bgMid);
-      bg.addColorStop(1, colors.bgBottom);
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, w, h);
+      // 1. Pre-rendered dark navy gradient + subtle arcade coordinate grid
+      if (this.staticLayerCanvas) {
+        ctx.drawImage(this.staticLayerCanvas, 0, 0, w, h);
+      } else {
+        const bg = ctx.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0, colors.bgTop);
+        bg.addColorStop(0.55, colors.bgMid);
+        bg.addColorStop(1, colors.bgBottom);
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+        this.renderSubtleGrid(ctx, w, h, colors.gridLine);
+      }
 
       // 2. Ambient cyan & purple radial lighting
       const cyanPulse = 1 + Math.sin(t * 0.7) * 0.06;
@@ -2265,10 +2311,7 @@
       // 3. Soft drifting background light orbs
       this.renderGlowOrbs(ctx, t);
 
-      // 4. Subtle arcade coordinate grid
-      this.renderSubtleGrid(ctx, w, h, colors.gridLine);
-
-      // 5. Decorative twinkling stars
+      // 4. Decorative twinkling stars
       this.renderStars(ctx, t);
     }
 
