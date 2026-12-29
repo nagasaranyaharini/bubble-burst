@@ -101,6 +101,10 @@ class BubbleBurstGame {
     this.canvas.width = Math.floor(this.width * this.dpr);
     this.canvas.height = Math.floor(this.height * this.dpr);
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    for (const bubble of this.bubbles) {
+      bubble.clampToCanvas(this.width);
+    }
   }
 
   seedBubbles(count) {
@@ -123,15 +127,20 @@ class BubbleBurstGame {
     const speed = this.randomBetween(this.config.minSpeed, this.config.maxSpeed) * speedBoost;
     const color = this.config.palette[Math.floor(Math.random() * this.config.palette.length)];
 
-    this.bubbles.push({
-      x,
-      y,
-      radius,
-      speed,
-      driftPhase: Math.random() * Math.PI * 2,
-      driftAmplitude: this.randomBetween(10, 26),
-      color
-    });
+    const value = Math.floor(this.randomBetween(1, 10));
+
+    this.bubbles.push(
+      new window.Bubble({
+        x,
+        y,
+        radius,
+        speed,
+        driftPhase: Math.random() * Math.PI * 2,
+        driftAmplitude: this.randomBetween(10, 26),
+        color,
+        value
+      })
+    );
   }
 
   handlePointerDown(event) {
@@ -144,10 +153,7 @@ class BubbleBurstGame {
     const y = event.clientY - rect.top;
 
     for (let i = this.bubbles.length - 1; i >= 0; i -= 1) {
-      const bubble = this.bubbles[i];
-      const dx = x - bubble.x;
-      const dy = y - bubble.y;
-      if (dx * dx + dy * dy <= bubble.radius * bubble.radius) {
+      if (this.bubbles[i].containsPoint(x, y)) {
         this.popBubble(i);
         break;
       }
@@ -156,7 +162,7 @@ class BubbleBurstGame {
 
   popBubble(index) {
     const [bubble] = this.bubbles.splice(index, 1);
-    const points = Math.max(10, Math.round((this.config.maxRadius - bubble.radius + 15) * 1.2));
+    const points = bubble.value * 5 + Math.max(5, Math.round(this.config.maxRadius - bubble.radius));
     this.score += points;
     this.popped += 1;
     this.level = 1 + Math.floor(this.score / this.config.pointsPerLevel);
@@ -222,12 +228,7 @@ class BubbleBurstGame {
 
     for (let i = this.bubbles.length - 1; i >= 0; i -= 1) {
       const bubble = this.bubbles[i];
-      bubble.y -= bubble.speed * dt;
-      bubble.driftPhase += dt * 1.8;
-      bubble.x += Math.sin(bubble.driftPhase) * bubble.driftAmplitude * dt;
-
-      if (bubble.x < bubble.radius) bubble.x = bubble.radius;
-      if (bubble.x > this.width - bubble.radius) bubble.x = this.width - bubble.radius;
+      bubble.update(dt, this.width);
 
       if (bubble.y + bubble.radius < -12) {
         this.bubbles.splice(i, 1);
@@ -296,39 +297,7 @@ class BubbleBurstGame {
     this.renderBackground(ctx);
 
     for (const bubble of this.bubbles) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(bubble.x, bubble.y, bubble.radius, 0, Math.PI * 2);
-
-      const gradient = ctx.createRadialGradient(
-        bubble.x - bubble.radius * 0.35,
-        bubble.y - bubble.radius * 0.35,
-        bubble.radius * 0.1,
-        bubble.x,
-        bubble.y,
-        bubble.radius
-      );
-      gradient.addColorStop(0, "rgba(255, 255, 255, 0.85)");
-      gradient.addColorStop(0.35, bubble.color);
-      gradient.addColorStop(1, "rgba(255, 255, 255, 0.12)");
-
-      ctx.fillStyle = gradient;
-      ctx.fill();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(
-        bubble.x - bubble.radius * 0.32,
-        bubble.y - bubble.radius * 0.32,
-        bubble.radius * 0.16,
-        0,
-        Math.PI * 2
-      );
-      ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
-      ctx.fill();
-      ctx.restore();
+      bubble.draw(ctx);
     }
 
     for (const p of this.particles) {
