@@ -7,6 +7,7 @@ document.addEventListener("DOMContentLoaded", () => {
     container,
     config: window.BubbleBurstConfig,
     ui: {
+      target: document.getElementById("target"),
       score: document.getElementById("score"),
       level: document.getElementById("level"),
       popped: document.getElementById("popped"),

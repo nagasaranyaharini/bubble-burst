@@ -87,6 +87,10 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.stat-target .stat-value {
+  color: var(--accent);
+}
+
 .controls {
   display: flex;
   gap: 8px;

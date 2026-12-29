@@ -11,6 +11,7 @@ class Bubble {
     this.driftAmplitude = options.driftAmplitude;
     this.color = options.color;
     this.value = options.value;
+    this.errorFlash = 0;
   }
 
   update(dt, canvasWidth, canvasHeight) {
@@ -110,8 +111,22 @@ class Bubble {
     return true;
   }
 
-  draw(ctx) {
+  draw(ctx, isTarget = false) {
     ctx.save();
+
+    if (this.errorFlash > 0) {
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius + 7, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(248, 113, 113, ${Math.min(1, this.errorFlash * 2)})`;
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    } else if (isTarget) {
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius + 5, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(34, 211, 238, 0.85)";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
 
     // Soft outer glow
     ctx.shadowColor = this.color;

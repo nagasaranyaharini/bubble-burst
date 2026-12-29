@@ -13,10 +13,12 @@ class BubbleBurstGame {
     this.bubbles = [];
     this.particles = [];
     this.ambientDots = [];
+    this.feedbackMessages = [];
     this.sceneTime = 0;
     this.score = 0;
     this.popped = 0;
     this.level = 1;
+    this.targetNumber = 1;
     this.started = false;
     this.running = false;
     this.lastTime = 0;
@@ -75,11 +77,14 @@ class BubbleBurstGame {
     this.started = true;
     this.bubbles = [];
     this.particles = [];
+    this.feedbackMessages = [];
     this.score = 0;
     this.popped = 0;
     this.level = 1;
+    this.targetNumber = 1;
     this.spawnTimer = 0;
     this.seedBubbles(6);
+    this.syncTargetNumber();
     this.updateHUD();
     this.ui.landingOverlay.classList.add("hidden");
     this.ui.toggleBtn.disabled = false;
@@ -191,13 +196,38 @@ class BubbleBurstGame {
     }
   }
 
+  syncTargetNumber() {
+    if (this.bubbles.length === 0) {
+      this.targetNumber = 1;
+      return;
+    }
+    this.targetNumber = Math.min(...this.bubbles.map((b) => b.value));
+  }
+
   tryPopAt(x, y) {
     for (let i = this.bubbles.length - 1; i >= 0; i -= 1) {
-      if (this.bubbles[i].containsPoint(x, y)) {
-        this.popBubble(i);
+      const bubble = this.bubbles[i];
+      if (bubble.containsPoint(x, y)) {
+        if (bubble.value === this.targetNumber) {
+          this.popBubble(i);
+        } else {
+          bubble.errorFlash = 0.55;
+          this.spawnFeedback(bubble.x, bubble.y - bubble.radius - 10, `Tap #${this.targetNumber}!`, "#f87171");
+        }
         break;
       }
     }
+  }
+
+  spawnFeedback(x, y, text, color) {
+    this.feedbackMessages.push({
+      x,
+      y,
+      text,
+      color,
+      life: 0.9,
+      maxLife: 0.9
+    });
   }
 
   popBubble(index) {
@@ -208,6 +238,7 @@ class BubbleBurstGame {
     this.level = 1 + Math.floor(this.score / this.config.pointsPerLevel);
 
     this.spawnBurst(bubble.x, bubble.y, bubble.color, bubble.radius);
+    this.syncTargetNumber();
     this.updateHUD();
   }
 
@@ -253,6 +284,9 @@ class BubbleBurstGame {
   }
 
   updateHUD() {
+    if (this.ui.target) {
+      this.ui.target.textContent = String(this.targetNumber);
+    }
     this.ui.score.textContent = String(this.score);
     this.ui.level.textContent = String(this.level);
     this.ui.popped.textContent = String(this.popped);
@@ -267,7 +301,11 @@ class BubbleBurstGame {
     }
 
     for (let i = this.bubbles.length - 1; i >= 0; i -= 1) {
-      this.bubbles[i].update(dt, this.width, this.height);
+      const bubble = this.bubbles[i];
+      bubble.update(dt, this.width, this.height);
+      if (bubble.errorFlash > 0) {
+        bubble.errorFlash = Math.max(0, bubble.errorFlash - dt);
+      }
     }
 
     // Resolve circular bubble-to-bubble collisions
@@ -289,6 +327,15 @@ class BubbleBurstGame {
       p.y += p.vy * dt;
       if (p.life <= 0) {
         this.particles.splice(i, 1);
+      }
+    }
+
+    for (let i = this.feedbackMessages.length - 1; i >= 0; i -= 1) {
+      const msg = this.feedbackMessages[i];
+      msg.life -= dt;
+      msg.y -= 36 * dt;
+      if (msg.life <= 0) {
+        this.feedbackMessages.splice(i, 1);
       }
     }
   }
@@ -344,7 +391,7 @@ class BubbleBurstGame {
     this.renderBackground(ctx);
 
     for (const bubble of this.bubbles) {
-      bubble.draw(ctx);
+      bubble.draw(ctx, bubble.value === this.targetNumber);
     }
 
     for (const p of this.particles) {
@@ -354,6 +401,17 @@ class BubbleBurstGame {
       ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
       ctx.fillStyle = p.color;
       ctx.fill();
+      ctx.restore();
+    }
+
+    for (const msg of this.feedbackMessages) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, msg.life / msg.maxLife);
+      ctx.font = '700 16px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = msg.color;
+      ctx.fillText(msg.text, msg.x, msg.y);
       ctx.restore();
     }
   }
