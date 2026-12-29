@@ -9,6 +9,11 @@ window.BubbleBurstConfig = {
   levelBonusPoints: 50,
   bubblesPerLevel: 5,
   initialLives: 3,
+  levels: [
+    { level: 1, bubbles: 5, speedMultiplier: 1.0 },
+    { level: 2, bubbles: 6, speedMultiplier: 1.28 },
+    { level: 3, bubbles: 7, speedMultiplier: 1.55 }
+  ],
   palette: [
     "#38bdf8",
     "#818cf8",

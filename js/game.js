@@ -76,6 +76,19 @@ class BubbleBurstGame {
     }
   }
 
+  getLevelSettings(level) {
+    const levels = this.config.levels || [];
+    const found = levels.find((item) => item.level === level);
+    if (found) {
+      return found;
+    }
+    return {
+      level,
+      bubbles: Math.min(this.config.maxBubbles, this.config.bubblesPerLevel + (level - 1)),
+      speedMultiplier: 1 + (level - 1) * 0.25
+    };
+  }
+
   startGame() {
     this.started = true;
     this.bubbles = [];
@@ -87,7 +100,7 @@ class BubbleBurstGame {
     this.lives = this.config.initialLives;
     this.targetNumber = 1;
     this.spawnTimer = 0;
-    this.seedBubbles(this.config.bubblesPerLevel);
+    this.seedBubbles(this.getLevelSettings(1).bubbles);
     this.syncTargetNumber();
     this.updateHUD();
     this.ui.landingOverlay.classList.add("hidden");
@@ -148,7 +161,8 @@ class BubbleBurstGame {
     const y = randomY
       ? this.randomBetween(radius, Math.max(radius, this.height - radius))
       : Math.max(radius, this.height - radius);
-    const speedBoost = 1 + (this.level - 1) * 0.12;
+    const levelSettings = this.getLevelSettings(this.level);
+    const speedBoost = levelSettings.speedMultiplier;
     const speed = this.randomBetween(this.config.minSpeed, this.config.maxSpeed) * speedBoost;
     const color = this.config.palette[Math.floor(Math.random() * this.config.palette.length)];
 
@@ -268,15 +282,12 @@ class BubbleBurstGame {
     if (this.bubbles.length === 0) {
       this.score += this.config.levelBonusPoints;
       this.level += 1;
-      const nextCount = Math.min(
-        this.config.maxBubbles,
-        this.config.bubblesPerLevel + (this.level - 1)
-      );
-      this.seedBubbles(nextCount);
+      const nextSettings = this.getLevelSettings(this.level);
+      this.seedBubbles(nextSettings.bubbles);
       this.spawnFeedback(
         this.width * 0.5,
         this.height * 0.45,
-        `Level ${this.level}! +${this.config.levelBonusPoints} Bonus`,
+        `Level ${this.level} Unlocked! +${this.config.levelBonusPoints} Bonus`,
         "#c4b5fd"
       );
     }
