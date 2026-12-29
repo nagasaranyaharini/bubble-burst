@@ -12,8 +12,10 @@ class BubbleBurstGame {
 
     this.bubbles = [];
     this.particles = [];
+    this.rings = [];
     this.ambientDots = [];
     this.feedbackMessages = [];
+    this.audio = options.audio || (window.BubbleBurstAudio ? new window.BubbleBurstAudio() : null);
     this.sceneTime = 0;
     this.score = 0;
     this.popped = 0;
@@ -46,18 +48,64 @@ class BubbleBurstGame {
     this.canvas.addEventListener("pointerdown", this.handlePointerDown);
     this.canvas.addEventListener("touchstart", this.handleTouchStart, { passive: false });
 
-    this.ui.playBtn.addEventListener("click", () => this.startGame(1));
-    this.ui.levelsBtn.addEventListener("click", () => this.showLevelSelect());
-    this.ui.levelsBackBtn.addEventListener("click", () => this.showLanding());
-    this.ui.menuBtn.addEventListener("click", () => this.showLanding());
-    this.ui.pauseMenuBtn.addEventListener("click", () => this.showLanding());
-    this.ui.retryBtn.addEventListener("click", () => this.startGame(this.level));
-    this.ui.gameoverMenuBtn.addEventListener("click", () => this.showLanding());
-    this.ui.victoryRetryBtn.addEventListener("click", () => this.startGame(1));
-    this.ui.victoryMenuBtn.addEventListener("click", () => this.showLanding());
-    this.ui.toggleBtn.addEventListener("click", () => this.togglePause());
-    this.ui.resumeBtn.addEventListener("click", () => this.setRunning(true));
-    this.ui.resetBtn.addEventListener("click", () => this.reset());
+    if (this.ui.muteBtn && this.audio) {
+      this.ui.muteBtn.addEventListener("click", () => {
+        const muted = this.audio.toggleMute();
+        this.ui.muteBtn.textContent = muted ? "Muted" : "Sound On";
+        this.ui.muteBtn.setAttribute("aria-pressed", String(muted));
+      });
+    }
+    this.ui.playBtn.addEventListener("click", () => {
+      if (this.audio) {
+        this.audio.playClick();
+        this.audio.startMusic();
+      }
+      this.startGame(1);
+    });
+    this.ui.levelsBtn.addEventListener("click", () => {
+      if (this.audio) this.audio.playClick();
+      this.showLevelSelect();
+    });
+    this.ui.levelsBackBtn.addEventListener("click", () => {
+      if (this.audio) this.audio.playClick();
+      this.showLanding();
+    });
+    this.ui.menuBtn.addEventListener("click", () => {
+      if (this.audio) this.audio.playClick();
+      this.showLanding();
+    });
+    this.ui.pauseMenuBtn.addEventListener("click", () => {
+      if (this.audio) this.audio.playClick();
+      this.showLanding();
+    });
+    this.ui.retryBtn.addEventListener("click", () => {
+      if (this.audio) this.audio.playClick();
+      this.startGame(this.level);
+    });
+    this.ui.gameoverMenuBtn.addEventListener("click", () => {
+      if (this.audio) this.audio.playClick();
+      this.showLanding();
+    });
+    this.ui.victoryRetryBtn.addEventListener("click", () => {
+      if (this.audio) this.audio.playClick();
+      this.startGame(1);
+    });
+    this.ui.victoryMenuBtn.addEventListener("click", () => {
+      if (this.audio) this.audio.playClick();
+      this.showLanding();
+    });
+    this.ui.toggleBtn.addEventListener("click", () => {
+      if (this.audio) this.audio.playClick();
+      this.togglePause();
+    });
+    this.ui.resumeBtn.addEventListener("click", () => {
+      if (this.audio) this.audio.playClick();
+      this.setRunning(true);
+    });
+    this.ui.resetBtn.addEventListener("click", () => {
+      if (this.audio) this.audio.playClick();
+      this.reset();
+    });
 
     this.initAmbientDots();
     this.seedBubbles(6);
@@ -307,6 +355,7 @@ class BubbleBurstGame {
         if (bubble.value === this.targetNumber) {
           this.popBubble(i);
         } else {
+          if (this.audio) this.audio.playWrong();
           this.lives = Math.max(0, this.lives - 1);
           bubble.errorFlash = 0.55;
           this.spawnFeedback(
@@ -338,13 +387,24 @@ class BubbleBurstGame {
 
   popBubble(index) {
     const [bubble] = this.bubbles.splice(index, 1);
+    if (this.audio) this.audio.playPop();
     this.score += this.config.pointsPerBubble;
     this.popped += 1;
 
     this.spawnBurst(bubble.x, bubble.y, bubble.color, bubble.radius);
+    this.rings.push({
+      x: bubble.x,
+      y: bubble.y,
+      radius: bubble.radius,
+      maxRadius: bubble.radius * 2.1,
+      color: bubble.color,
+      life: 0.35,
+      maxLife: 0.35
+    });
     this.spawnFeedback(bubble.x, bubble.y - bubble.radius - 8, `+${this.config.pointsPerBubble}`, "#22d3ee");
 
     if (this.bubbles.length === 0) {
+      if (this.audio) this.audio.playLevelComplete();
       this.score += this.config.levelBonusPoints;
       this.completedLevels.add(this.level);
       const maxLevel = Math.min(5, (this.config.levels || []).length || 5);
@@ -465,6 +525,16 @@ class BubbleBurstGame {
         this.feedbackMessages.splice(i, 1);
       }
     }
+
+    for (let i = this.rings.length - 1; i >= 0; i -= 1) {
+      const r = this.rings[i];
+      r.life -= dt;
+      const progress = 1 - Math.max(0, r.life / r.maxLife);
+      r.radius = r.maxRadius * (0.45 + 0.55 * progress);
+      if (r.life <= 0) {
+        this.rings.splice(i, 1);
+      }
+    }
   }
 
   renderBackground(ctx) {
@@ -528,6 +598,17 @@ class BubbleBurstGame {
       ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
       ctx.fillStyle = p.color;
       ctx.fill();
+      ctx.restore();
+    }
+
+    for (const r of this.rings) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, r.life / r.maxLife);
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = r.color;
+      ctx.stroke();
       ctx.restore();
     }
 

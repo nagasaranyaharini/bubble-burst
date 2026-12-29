@@ -17,6 +17,7 @@ document.addEventListener("DOMContentLoaded", () => {
       levelsBackBtn: document.getElementById("levels-back-btn"),
       levelSelectOverlay: document.getElementById("level-select-overlay"),
       levelGrid: document.getElementById("level-grid"),
+      muteBtn: document.getElementById("mute-btn"),
       menuBtn: document.getElementById("menu-btn"),
       pauseMenuBtn: document.getElementById("pause-menu-btn"),
       retryBtn: document.getElementById("retry-btn"),
