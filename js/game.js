@@ -120,11 +120,42 @@ class BubbleBurstGame {
     });
 
     this.initAmbientDots();
-    this.seedBubbles(6);
+    this.loadProgress();
+    this.seedBubbles(this.getLevelSettings(1).bubbles);
     this.updateHUD();
     this.showLanding();
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  saveProgress() {
+    try {
+      const payload = {
+        unlockedLevel: this.unlockedLevel,
+        completedLevels: Array.from(this.completedLevels)
+      };
+      window.localStorage.setItem("bubbleBurstProgress", JSON.stringify(payload));
+    } catch (_) {
+      // Ignore storage errors in restricted environments
+    }
+  }
+
+  loadProgress() {
+    try {
+      const raw = window.localStorage.getItem("bubbleBurstProgress");
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (typeof data.unlockedLevel === "number" && data.unlockedLevel >= 1) {
+        this.unlockedLevel = Math.min(5, Math.floor(data.unlockedLevel));
+      }
+      if (Array.isArray(data.completedLevels)) {
+        this.completedLevels = new Set(
+          data.completedLevels.filter((n) => typeof n === "number" && n >= 1 && n <= 5)
+        );
+      }
+    } catch (_) {
+      // Ignore malformed or inaccessible storage
+    }
   }
 
   initAmbientDots() {
@@ -160,6 +191,7 @@ class BubbleBurstGame {
     this.started = true;
     this.bubbles = [];
     this.particles = [];
+    this.rings = [];
     this.feedbackMessages = [];
     this.score = 0;
     this.popped = 0;
@@ -429,6 +461,7 @@ class BubbleBurstGame {
       if (this.level < maxLevel && this.level + 1 > this.unlockedLevel) {
         this.unlockedLevel = this.level + 1;
       }
+      this.saveProgress();
       if (this.level >= maxLevel) {
         this.updateHUD();
         this.triggerVictory();
