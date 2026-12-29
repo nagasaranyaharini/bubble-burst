@@ -23,6 +23,8 @@ class BubbleBurstGame {
     this.unlockedLevel = 1;
     this.completedLevels = new Set();
     this.lives = this.config.initialLives;
+    this.levelSequence = [];
+    this.sequenceIndex = 0;
     this.targetNumber = 1;
     this.started = false;
     this.running = false;
@@ -197,9 +199,16 @@ class BubbleBurstGame {
     this.popped = 0;
     this.level = safeLevel;
     this.lives = this.config.initialLives;
+    this.levelSequence = [];
+    this.sequenceIndex = 0;
     this.targetNumber = 1;
     this.spawnTimer = 0;
-    this.seedBubbles(this.getLevelSettings(safeLevel).bubbles);
+    const levelSettings = this.getLevelSettings(safeLevel);
+    this.levelSequence = Array.isArray(levelSettings.sequence)
+      ? levelSettings.sequence.slice()
+      : [];
+    this.sequenceIndex = 0;
+    this.seedBubbles(levelSettings.bubbles, this.levelSequence);
     this.syncTargetNumber();
     this.updateHUD();
     this.ui.landingOverlay.classList.add("hidden");
@@ -306,7 +315,13 @@ class BubbleBurstGame {
     }
   }
 
-  seedBubbles(count) {
+  seedBubbles(count, sequence = null) {
+    if (Array.isArray(sequence) && sequence.length > 0) {
+      for (const value of sequence) {
+        this.spawnBubble(true, value);
+      }
+      return;
+    }
     for (let i = 1; i <= count; i += 1) {
       this.spawnBubble(true, i);
     }
@@ -391,11 +406,15 @@ class BubbleBurstGame {
   }
 
   syncTargetNumber() {
-    if (this.bubbles.length === 0) {
-      this.targetNumber = 1;
+    if (this.levelSequence.length > 0 && this.sequenceIndex < this.levelSequence.length) {
+      this.targetNumber = this.levelSequence[this.sequenceIndex];
       return;
     }
-    this.targetNumber = Math.min(...this.bubbles.map((b) => b.value));
+    if (this.bubbles.length === 0) {
+      this.targetNumber = 0;
+      return;
+    }
+    this.targetNumber = this.bubbles[0].value;
   }
 
   tryPopAt(x, y) {
@@ -440,6 +459,7 @@ class BubbleBurstGame {
     if (this.audio) this.audio.playPop();
     this.score += this.config.pointsPerBubble;
     this.popped += 1;
+    this.sequenceIndex += 1;
 
     this.spawnBurst(bubble.x, bubble.y, bubble.color, bubble.radius);
     this.rings.push({
@@ -469,7 +489,11 @@ class BubbleBurstGame {
       }
       this.level += 1;
       const nextSettings = this.getLevelSettings(this.level);
-      this.seedBubbles(nextSettings.bubbles);
+      this.levelSequence = Array.isArray(nextSettings.sequence)
+        ? nextSettings.sequence.slice()
+        : [];
+      this.sequenceIndex = 0;
+      this.seedBubbles(nextSettings.bubbles, this.levelSequence);
       this.spawnFeedback(
         this.width * 0.5,
         this.height * 0.45,
