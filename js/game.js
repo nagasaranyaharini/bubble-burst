@@ -18,6 +18,8 @@ class BubbleBurstGame {
     this.score = 0;
     this.popped = 0;
     this.level = 1;
+    this.unlockedLevel = 1;
+    this.completedLevels = new Set();
     this.lives = this.config.initialLives;
     this.targetNumber = 1;
     this.started = false;
@@ -44,12 +46,14 @@ class BubbleBurstGame {
     this.canvas.addEventListener("pointerdown", this.handlePointerDown);
     this.canvas.addEventListener("touchstart", this.handleTouchStart, { passive: false });
 
-    this.ui.playBtn.addEventListener("click", () => this.startGame());
+    this.ui.playBtn.addEventListener("click", () => this.startGame(1));
+    this.ui.levelsBtn.addEventListener("click", () => this.showLevelSelect());
+    this.ui.levelsBackBtn.addEventListener("click", () => this.showLanding());
     this.ui.menuBtn.addEventListener("click", () => this.showLanding());
     this.ui.pauseMenuBtn.addEventListener("click", () => this.showLanding());
-    this.ui.retryBtn.addEventListener("click", () => this.startGame());
+    this.ui.retryBtn.addEventListener("click", () => this.startGame(this.level));
     this.ui.gameoverMenuBtn.addEventListener("click", () => this.showLanding());
-    this.ui.victoryRetryBtn.addEventListener("click", () => this.startGame());
+    this.ui.victoryRetryBtn.addEventListener("click", () => this.startGame(1));
     this.ui.victoryMenuBtn.addEventListener("click", () => this.showLanding());
     this.ui.toggleBtn.addEventListener("click", () => this.togglePause());
     this.ui.resumeBtn.addEventListener("click", () => this.setRunning(true));
@@ -91,31 +95,74 @@ class BubbleBurstGame {
     };
   }
 
-  startGame() {
+  startGame(levelNumber = 1) {
+    const safeLevel = Math.max(1, Math.min(levelNumber, this.unlockedLevel));
     this.started = true;
     this.bubbles = [];
     this.particles = [];
     this.feedbackMessages = [];
     this.score = 0;
     this.popped = 0;
-    this.level = 1;
+    this.level = safeLevel;
     this.lives = this.config.initialLives;
     this.targetNumber = 1;
     this.spawnTimer = 0;
-    this.seedBubbles(this.getLevelSettings(1).bubbles);
+    this.seedBubbles(this.getLevelSettings(safeLevel).bubbles);
     this.syncTargetNumber();
     this.updateHUD();
     this.ui.landingOverlay.classList.add("hidden");
+    this.ui.levelSelectOverlay.classList.add("hidden");
     this.ui.gameoverOverlay.classList.add("hidden");
     this.ui.victoryOverlay.classList.add("hidden");
     this.ui.toggleBtn.disabled = false;
     this.setRunning(true);
   }
 
+  showLevelSelect() {
+    this.started = false;
+    this.running = false;
+    this.renderLevelSelect();
+    this.ui.landingOverlay.classList.add("hidden");
+    this.ui.pauseOverlay.classList.add("hidden");
+    this.ui.gameoverOverlay.classList.add("hidden");
+    this.ui.victoryOverlay.classList.add("hidden");
+    this.ui.levelSelectOverlay.classList.remove("hidden");
+    this.ui.toggleBtn.textContent = "Pause";
+    this.ui.toggleBtn.disabled = true;
+  }
+
+  renderLevelSelect() {
+    const grid = this.ui.levelGrid;
+    grid.innerHTML = "";
+    const levels = (this.config.levels || []).slice(0, 5);
+    for (const item of levels) {
+      const isCompleted = this.completedLevels.has(item.level);
+      const isUnlocked = item.level <= this.unlockedLevel;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "level-card";
+      if (isCompleted) {
+        btn.classList.add("completed");
+      } else if (!isUnlocked) {
+        btn.classList.add("locked");
+      }
+      btn.disabled = !isUnlocked;
+
+      const statusText = isCompleted ? "Done" : isUnlocked ? "Play" : "Locked";
+      btn.innerHTML = `<span class="level-num">${item.level}</span><span class="level-status">${statusText}</span>`;
+
+      if (isUnlocked) {
+        btn.addEventListener("click", () => this.startGame(item.level));
+      }
+      grid.appendChild(btn);
+    }
+  }
+
   showLanding() {
     this.started = false;
     this.running = false;
     this.ui.landingOverlay.classList.remove("hidden");
+    this.ui.levelSelectOverlay.classList.add("hidden");
     this.ui.pauseOverlay.classList.add("hidden");
     this.ui.gameoverOverlay.classList.add("hidden");
     this.ui.victoryOverlay.classList.add("hidden");
@@ -299,7 +346,11 @@ class BubbleBurstGame {
 
     if (this.bubbles.length === 0) {
       this.score += this.config.levelBonusPoints;
-      const maxLevel = (this.config.levels || []).length || 5;
+      this.completedLevels.add(this.level);
+      const maxLevel = Math.min(5, (this.config.levels || []).length || 5);
+      if (this.level < maxLevel && this.level + 1 > this.unlockedLevel) {
+        this.unlockedLevel = this.level + 1;
+      }
       if (this.level >= maxLevel) {
         this.updateHUD();
         this.triggerVictory();

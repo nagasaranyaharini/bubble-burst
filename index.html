@@ -55,7 +55,22 @@
               <li>Build combos by clearing smaller, faster bubbles.</li>
               <li>Use Pause or Menu anytime from the top bar.</li>
             </ul>
-            <button id="play-btn" class="btn btn-play" type="button">Play</button>
+            <div class="overlay-actions">
+              <button id="play-btn" class="btn btn-play" type="button">Play</button>
+              <button id="levels-btn" class="btn btn-secondary" type="button">Levels</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="overlay hidden" id="level-select-overlay" role="dialog" aria-labelledby="levels-title">
+          <div class="overlay-card landing-card">
+            <span class="badge">Choose Stage</span>
+            <h2 id="levels-title" class="landing-title">Select Level</h2>
+            <p class="landing-subtitle">Complete each level to unlock the next. Replay any unlocked level anytime.</p>
+            <div class="level-grid" id="level-grid"></div>
+            <div class="overlay-actions">
+              <button id="levels-back-btn" class="btn btn-secondary" type="button">Back</button>
+            </div>
           </div>
         </div>
 
