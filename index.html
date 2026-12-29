@@ -87,12 +87,14 @@
         </div>
 
         <div class="overlay hidden" id="gameover-overlay" role="dialog" aria-live="assertive">
-          <div class="overlay-card">
+          <div class="overlay-card landing-card">
+            <span class="badge">Out of Lives</span>
             <h2>Game Over</h2>
-            <p>You ran out of lives. Final score: <strong id="final-score">0</strong> (Level <strong id="final-level">1</strong>).</p>
+            <p>Final score: <strong id="final-score">0</strong> &middot; Completed levels: <strong id="final-completed">0</strong>/5 (Reached Level <strong id="final-level">1</strong>).</p>
             <div class="overlay-actions">
-              <button id="retry-btn" class="btn btn-play" type="button">Play Again</button>
-              <button id="gameover-menu-btn" class="btn btn-secondary" type="button">Menu</button>
+              <button id="retry-btn" class="btn btn-play" type="button">Restart</button>
+              <button id="gameover-levels-btn" class="btn btn-secondary" type="button">Levels</button>
+              <button id="gameover-menu-btn" class="btn btn-secondary" type="button">Home</button>
             </div>
           </div>
         </div>
@@ -101,10 +103,11 @@
           <div class="overlay-card landing-card">
             <span class="badge">Champion</span>
             <h2 class="landing-title">Victory!</h2>
-            <p>You cleared all 5 levels! Final score: <strong id="victory-score">0</strong> (<strong id="victory-popped">0</strong> bubbles popped).</p>
+            <p>Final score: <strong id="victory-score">0</strong> &middot; Completed levels: <strong id="victory-completed">5</strong>/5 (<strong id="victory-popped">0</strong> bubbles popped).</p>
             <div class="overlay-actions">
-              <button id="victory-retry-btn" class="btn btn-play" type="button">Play Again</button>
-              <button id="victory-menu-btn" class="btn btn-secondary" type="button">Menu</button>
+              <button id="victory-retry-btn" class="btn btn-play" type="button">Replay</button>
+              <button id="victory-levels-btn" class="btn btn-secondary" type="button">Levels</button>
+              <button id="victory-menu-btn" class="btn btn-secondary" type="button">Home</button>
             </div>
           </div>
         </div>

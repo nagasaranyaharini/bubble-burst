@@ -21,6 +21,7 @@ document.addEventListener("DOMContentLoaded", () => {
       menuBtn: document.getElementById("menu-btn"),
       pauseMenuBtn: document.getElementById("pause-menu-btn"),
       retryBtn: document.getElementById("retry-btn"),
+      gameoverLevelsBtn: document.getElementById("gameover-levels-btn"),
       gameoverMenuBtn: document.getElementById("gameover-menu-btn"),
       toggleBtn: document.getElementById("toggle-btn"),
       resumeBtn: document.getElementById("resume-btn"),
@@ -30,10 +31,13 @@ document.addEventListener("DOMContentLoaded", () => {
       gameoverOverlay: document.getElementById("gameover-overlay"),
       finalScore: document.getElementById("final-score"),
       finalLevel: document.getElementById("final-level"),
+      finalCompleted: document.getElementById("final-completed"),
       victoryOverlay: document.getElementById("victory-overlay"),
       victoryScore: document.getElementById("victory-score"),
+      victoryCompleted: document.getElementById("victory-completed"),
       victoryPopped: document.getElementById("victory-popped"),
       victoryRetryBtn: document.getElementById("victory-retry-btn"),
+      victoryLevelsBtn: document.getElementById("victory-levels-btn"),
       victoryMenuBtn: document.getElementById("victory-menu-btn")
     }
   });

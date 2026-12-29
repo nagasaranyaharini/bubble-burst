@@ -82,6 +82,12 @@ class BubbleBurstGame {
       if (this.audio) this.audio.playClick();
       this.startGame(this.level);
     });
+    if (this.ui.gameoverLevelsBtn) {
+      this.ui.gameoverLevelsBtn.addEventListener("click", () => {
+        if (this.audio) this.audio.playClick();
+        this.showLevelSelect();
+      });
+    }
     this.ui.gameoverMenuBtn.addEventListener("click", () => {
       if (this.audio) this.audio.playClick();
       this.showLanding();
@@ -90,6 +96,12 @@ class BubbleBurstGame {
       if (this.audio) this.audio.playClick();
       this.startGame(1);
     });
+    if (this.ui.victoryLevelsBtn) {
+      this.ui.victoryLevelsBtn.addEventListener("click", () => {
+        if (this.audio) this.audio.playClick();
+        this.showLevelSelect();
+      });
+    }
     this.ui.victoryMenuBtn.addEventListener("click", () => {
       if (this.audio) this.audio.playClick();
       this.showLanding();
@@ -223,6 +235,9 @@ class BubbleBurstGame {
     this.running = false;
     this.ui.victoryScore.textContent = String(this.score);
     this.ui.victoryPopped.textContent = String(this.popped);
+    if (this.ui.victoryCompleted) {
+      this.ui.victoryCompleted.textContent = String(this.completedLevels.size);
+    }
     this.ui.victoryOverlay.classList.remove("hidden");
     this.ui.pauseOverlay.classList.add("hidden");
     this.ui.gameoverOverlay.classList.add("hidden");
@@ -235,6 +250,9 @@ class BubbleBurstGame {
     this.running = false;
     this.ui.finalScore.textContent = String(this.score);
     this.ui.finalLevel.textContent = String(this.level);
+    if (this.ui.finalCompleted) {
+      this.ui.finalCompleted.textContent = String(this.completedLevels.size);
+    }
     this.ui.gameoverOverlay.classList.remove("hidden");
     this.ui.pauseOverlay.classList.add("hidden");
     this.ui.toggleBtn.textContent = "Pause";
