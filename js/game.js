@@ -15,7 +15,8 @@ class BubbleBurstGame {
     this.score = 0;
     this.popped = 0;
     this.level = 1;
-    this.running = true;
+    this.started = false;
+    this.running = false;
     this.lastTime = 0;
     this.spawnTimer = 0;
     this.rafId = null;
@@ -30,14 +31,42 @@ class BubbleBurstGame {
     window.addEventListener("resize", this.handleResize);
     this.canvas.addEventListener("pointerdown", this.handlePointerDown);
 
+    this.ui.playBtn.addEventListener("click", () => this.startGame());
+    this.ui.menuBtn.addEventListener("click", () => this.showLanding());
+    this.ui.pauseMenuBtn.addEventListener("click", () => this.showLanding());
     this.ui.toggleBtn.addEventListener("click", () => this.togglePause());
     this.ui.resumeBtn.addEventListener("click", () => this.setRunning(true));
     this.ui.resetBtn.addEventListener("click", () => this.reset());
 
     this.seedBubbles(6);
     this.updateHUD();
+    this.showLanding();
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  startGame() {
+    this.started = true;
+    this.bubbles = [];
+    this.particles = [];
+    this.score = 0;
+    this.popped = 0;
+    this.level = 1;
+    this.spawnTimer = 0;
+    this.seedBubbles(6);
+    this.updateHUD();
+    this.ui.landingOverlay.classList.add("hidden");
+    this.ui.toggleBtn.disabled = false;
+    this.setRunning(true);
+  }
+
+  showLanding() {
+    this.started = false;
+    this.running = false;
+    this.ui.landingOverlay.classList.remove("hidden");
+    this.ui.pauseOverlay.classList.add("hidden");
+    this.ui.toggleBtn.textContent = "Pause";
+    this.ui.toggleBtn.disabled = true;
   }
 
   handleResize() {
@@ -132,10 +161,16 @@ class BubbleBurstGame {
   }
 
   togglePause() {
+    if (!this.started) {
+      return;
+    }
     this.setRunning(!this.running);
   }
 
   setRunning(nextRunning) {
+    if (!this.started) {
+      return;
+    }
     this.running = nextRunning;
     this.ui.toggleBtn.textContent = this.running ? "Pause" : "Resume";
     this.ui.pauseOverlay.classList.toggle("hidden", this.running);
@@ -145,15 +180,7 @@ class BubbleBurstGame {
   }
 
   reset() {
-    this.bubbles = [];
-    this.particles = [];
-    this.score = 0;
-    this.popped = 0;
-    this.level = 1;
-    this.spawnTimer = 0;
-    this.seedBubbles(6);
-    this.updateHUD();
-    this.setRunning(true);
+    this.startGame();
   }
 
   updateHUD() {

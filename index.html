@@ -27,7 +27,8 @@
         </div>
       </div>
       <div class="controls">
-        <button id="toggle-btn" class="btn btn-primary" type="button">Pause</button>
+        <button id="menu-btn" class="btn btn-secondary" type="button">Menu</button>
+        <button id="toggle-btn" class="btn btn-primary" type="button" disabled>Pause</button>
         <button id="reset-btn" class="btn btn-secondary" type="button">Reset</button>
       </div>
     </header>
@@ -35,11 +36,29 @@
     <main class="stage-wrapper">
       <div class="canvas-container" id="canvas-container">
         <canvas id="game-canvas" aria-label="Bubble Burst game board"></canvas>
+
+        <div class="overlay landing-overlay" id="landing-overlay" role="dialog" aria-labelledby="landing-title">
+          <div class="overlay-card landing-card">
+            <span class="badge">Arcade Reflex Game</span>
+            <h2 id="landing-title" class="landing-title">Bubble Burst</h2>
+            <p class="landing-subtitle">Pop rising bubbles before they drift away. Smaller bubbles earn more points and raise your level.</p>
+            <ul class="instructions">
+              <li>Click or tap bubbles to burst them for points.</li>
+              <li>Build combos by clearing smaller, faster bubbles.</li>
+              <li>Use Pause or Menu anytime from the top bar.</li>
+            </ul>
+            <button id="play-btn" class="btn btn-play" type="button">Play</button>
+          </div>
+        </div>
+
         <div class="overlay hidden" id="pause-overlay" role="dialog" aria-live="polite">
           <div class="overlay-card">
             <h2>Paused</h2>
             <p>Click Resume to keep popping bubbles.</p>
-            <button id="resume-btn" class="btn btn-primary" type="button">Resume</button>
+            <div class="overlay-actions">
+              <button id="resume-btn" class="btn btn-primary" type="button">Resume</button>
+              <button id="pause-menu-btn" class="btn btn-secondary" type="button">Menu</button>
+            </div>
           </div>
         </div>
       </div>

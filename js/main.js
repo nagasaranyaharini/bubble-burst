@@ -10,9 +10,13 @@ document.addEventListener("DOMContentLoaded", () => {
       score: document.getElementById("score"),
       level: document.getElementById("level"),
       popped: document.getElementById("popped"),
+      playBtn: document.getElementById("play-btn"),
+      menuBtn: document.getElementById("menu-btn"),
+      pauseMenuBtn: document.getElementById("pause-menu-btn"),
       toggleBtn: document.getElementById("toggle-btn"),
       resumeBtn: document.getElementById("resume-btn"),
       resetBtn: document.getElementById("reset-btn"),
+      landingOverlay: document.getElementById("landing-overlay"),
       pauseOverlay: document.getElementById("pause-overlay")
     }
   });
