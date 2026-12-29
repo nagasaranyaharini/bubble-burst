@@ -18,6 +18,7 @@ class BubbleBurstGame {
     this.score = 0;
     this.popped = 0;
     this.level = 1;
+    this.lives = this.config.initialLives;
     this.targetNumber = 1;
     this.started = false;
     this.running = false;
@@ -46,6 +47,8 @@ class BubbleBurstGame {
     this.ui.playBtn.addEventListener("click", () => this.startGame());
     this.ui.menuBtn.addEventListener("click", () => this.showLanding());
     this.ui.pauseMenuBtn.addEventListener("click", () => this.showLanding());
+    this.ui.retryBtn.addEventListener("click", () => this.startGame());
+    this.ui.gameoverMenuBtn.addEventListener("click", () => this.showLanding());
     this.ui.toggleBtn.addEventListener("click", () => this.togglePause());
     this.ui.resumeBtn.addEventListener("click", () => this.setRunning(true));
     this.ui.resetBtn.addEventListener("click", () => this.reset());
@@ -81,12 +84,14 @@ class BubbleBurstGame {
     this.score = 0;
     this.popped = 0;
     this.level = 1;
+    this.lives = this.config.initialLives;
     this.targetNumber = 1;
     this.spawnTimer = 0;
-    this.seedBubbles(6);
+    this.seedBubbles(this.config.bubblesPerLevel);
     this.syncTargetNumber();
     this.updateHUD();
     this.ui.landingOverlay.classList.add("hidden");
+    this.ui.gameoverOverlay.classList.add("hidden");
     this.ui.toggleBtn.disabled = false;
     this.setRunning(true);
   }
@@ -95,6 +100,18 @@ class BubbleBurstGame {
     this.started = false;
     this.running = false;
     this.ui.landingOverlay.classList.remove("hidden");
+    this.ui.pauseOverlay.classList.add("hidden");
+    this.ui.gameoverOverlay.classList.add("hidden");
+    this.ui.toggleBtn.textContent = "Pause";
+    this.ui.toggleBtn.disabled = true;
+  }
+
+  triggerGameOver() {
+    this.started = false;
+    this.running = false;
+    this.ui.finalScore.textContent = String(this.score);
+    this.ui.finalLevel.textContent = String(this.level);
+    this.ui.gameoverOverlay.classList.remove("hidden");
     this.ui.pauseOverlay.classList.add("hidden");
     this.ui.toggleBtn.textContent = "Pause";
     this.ui.toggleBtn.disabled = true;
@@ -211,8 +228,18 @@ class BubbleBurstGame {
         if (bubble.value === this.targetNumber) {
           this.popBubble(i);
         } else {
+          this.lives = Math.max(0, this.lives - 1);
           bubble.errorFlash = 0.55;
-          this.spawnFeedback(bubble.x, bubble.y - bubble.radius - 10, `Tap #${this.targetNumber}!`, "#f87171");
+          this.spawnFeedback(
+            bubble.x,
+            bubble.y - bubble.radius - 10,
+            `-1 Life! Tap #${this.targetNumber}`,
+            "#f87171"
+          );
+          this.updateHUD();
+          if (this.lives === 0) {
+            this.triggerGameOver();
+          }
         }
         break;
       }
@@ -302,6 +329,11 @@ class BubbleBurstGame {
   updateHUD() {
     if (this.ui.target) {
       this.ui.target.textContent = String(this.targetNumber);
+    }
+    if (this.ui.lives) {
+      const hearts = "\u2665".repeat(this.lives);
+      this.ui.lives.textContent = this.lives > 0 ? hearts : "0";
+      this.ui.lives.setAttribute("aria-label", `${this.lives} lives remaining`);
     }
     this.ui.score.textContent = String(this.score);
     this.ui.level.textContent = String(this.level);

@@ -91,6 +91,11 @@ body {
   color: var(--accent);
 }
 
+.stat-lives .stat-value {
+  color: #fb7185;
+  letter-spacing: 0.08em;
+}
+
 .controls {
   display: flex;
   gap: 8px;

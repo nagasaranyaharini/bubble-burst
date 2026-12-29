@@ -21,6 +21,10 @@
           <span class="stat-label">Score</span>
           <span class="stat-value" id="score">0</span>
         </div>
+        <div class="stat stat-lives">
+          <span class="stat-label">Lives</span>
+          <span class="stat-value" id="lives" aria-label="3 lives remaining">3</span>
+        </div>
         <div class="stat">
           <span class="stat-label">Level</span>
           <span class="stat-value" id="level">1</span>
@@ -62,6 +66,17 @@
             <div class="overlay-actions">
               <button id="resume-btn" class="btn btn-primary" type="button">Resume</button>
               <button id="pause-menu-btn" class="btn btn-secondary" type="button">Menu</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="overlay hidden" id="gameover-overlay" role="dialog" aria-live="assertive">
+          <div class="overlay-card">
+            <h2>Game Over</h2>
+            <p>You ran out of lives. Final score: <strong id="final-score">0</strong> (Level <strong id="final-level">1</strong>).</p>
+            <div class="overlay-actions">
+              <button id="retry-btn" class="btn btn-play" type="button">Play Again</button>
+              <button id="gameover-menu-btn" class="btn btn-secondary" type="button">Menu</button>
             </div>
           </div>
         </div>

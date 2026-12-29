@@ -8,17 +8,23 @@ document.addEventListener("DOMContentLoaded", () => {
     config: window.BubbleBurstConfig,
     ui: {
       target: document.getElementById("target"),
+      lives: document.getElementById("lives"),
       score: document.getElementById("score"),
       level: document.getElementById("level"),
       popped: document.getElementById("popped"),
       playBtn: document.getElementById("play-btn"),
       menuBtn: document.getElementById("menu-btn"),
       pauseMenuBtn: document.getElementById("pause-menu-btn"),
+      retryBtn: document.getElementById("retry-btn"),
+      gameoverMenuBtn: document.getElementById("gameover-menu-btn"),
       toggleBtn: document.getElementById("toggle-btn"),
       resumeBtn: document.getElementById("resume-btn"),
       resetBtn: document.getElementById("reset-btn"),
       landingOverlay: document.getElementById("landing-overlay"),
-      pauseOverlay: document.getElementById("pause-overlay")
+      pauseOverlay: document.getElementById("pause-overlay"),
+      gameoverOverlay: document.getElementById("gameover-overlay"),
+      finalScore: document.getElementById("final-score"),
+      finalLevel: document.getElementById("final-level")
     }
   });
 
