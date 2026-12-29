@@ -24,7 +24,12 @@ document.addEventListener("DOMContentLoaded", () => {
       pauseOverlay: document.getElementById("pause-overlay"),
       gameoverOverlay: document.getElementById("gameover-overlay"),
       finalScore: document.getElementById("final-score"),
-      finalLevel: document.getElementById("final-level")
+      finalLevel: document.getElementById("final-level"),
+      victoryOverlay: document.getElementById("victory-overlay"),
+      victoryScore: document.getElementById("victory-score"),
+      victoryPopped: document.getElementById("victory-popped"),
+      victoryRetryBtn: document.getElementById("victory-retry-btn"),
+      victoryMenuBtn: document.getElementById("victory-menu-btn")
     }
   });
 

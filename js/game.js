@@ -49,6 +49,8 @@ class BubbleBurstGame {
     this.ui.pauseMenuBtn.addEventListener("click", () => this.showLanding());
     this.ui.retryBtn.addEventListener("click", () => this.startGame());
     this.ui.gameoverMenuBtn.addEventListener("click", () => this.showLanding());
+    this.ui.victoryRetryBtn.addEventListener("click", () => this.startGame());
+    this.ui.victoryMenuBtn.addEventListener("click", () => this.showLanding());
     this.ui.toggleBtn.addEventListener("click", () => this.togglePause());
     this.ui.resumeBtn.addEventListener("click", () => this.setRunning(true));
     this.ui.resetBtn.addEventListener("click", () => this.reset());
@@ -105,6 +107,7 @@ class BubbleBurstGame {
     this.updateHUD();
     this.ui.landingOverlay.classList.add("hidden");
     this.ui.gameoverOverlay.classList.add("hidden");
+    this.ui.victoryOverlay.classList.add("hidden");
     this.ui.toggleBtn.disabled = false;
     this.setRunning(true);
   }
@@ -113,6 +116,19 @@ class BubbleBurstGame {
     this.started = false;
     this.running = false;
     this.ui.landingOverlay.classList.remove("hidden");
+    this.ui.pauseOverlay.classList.add("hidden");
+    this.ui.gameoverOverlay.classList.add("hidden");
+    this.ui.victoryOverlay.classList.add("hidden");
+    this.ui.toggleBtn.textContent = "Pause";
+    this.ui.toggleBtn.disabled = true;
+  }
+
+  triggerVictory() {
+    this.started = false;
+    this.running = false;
+    this.ui.victoryScore.textContent = String(this.score);
+    this.ui.victoryPopped.textContent = String(this.popped);
+    this.ui.victoryOverlay.classList.remove("hidden");
     this.ui.pauseOverlay.classList.add("hidden");
     this.ui.gameoverOverlay.classList.add("hidden");
     this.ui.toggleBtn.textContent = "Pause";
@@ -283,6 +299,12 @@ class BubbleBurstGame {
 
     if (this.bubbles.length === 0) {
       this.score += this.config.levelBonusPoints;
+      const maxLevel = (this.config.levels || []).length || 5;
+      if (this.level >= maxLevel) {
+        this.updateHUD();
+        this.triggerVictory();
+        return;
+      }
       this.level += 1;
       const nextSettings = this.getLevelSettings(this.level);
       this.seedBubbles(nextSettings.bubbles);
