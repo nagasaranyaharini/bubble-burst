@@ -133,12 +133,12 @@ class BubbleBurstGame {
   }
 
   seedBubbles(count) {
-    for (let i = 0; i < count; i += 1) {
-      this.spawnBubble(true);
+    for (let i = 1; i <= count; i += 1) {
+      this.spawnBubble(true, i);
     }
   }
 
-  spawnBubble(randomY = false) {
+  spawnBubble(randomY = false, forcedValue = null) {
     if (this.bubbles.length >= this.config.maxBubbles) {
       return;
     }
@@ -152,8 +152,8 @@ class BubbleBurstGame {
     const speed = this.randomBetween(this.config.minSpeed, this.config.maxSpeed) * speedBoost;
     const color = this.config.palette[Math.floor(Math.random() * this.config.palette.length)];
 
-    const value = Math.floor(this.randomBetween(1, 10));
-    const vx = this.randomBetween(-28, 28);
+    const value = forcedValue !== null ? forcedValue : Math.floor(this.randomBetween(1, 10));
+    const vx = this.randomBetween(-20, 20) * speedBoost;
     const vy = -speed;
 
     this.bubbles.push(

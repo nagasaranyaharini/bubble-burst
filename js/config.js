@@ -1,13 +1,13 @@
 window.BubbleBurstConfig = {
   maxBubbles: 18,
   spawnIntervalMs: 750,
-  minRadius: 18,
+  minRadius: 22,
   maxRadius: 42,
-  minSpeed: 42,
-  maxSpeed: 105,
+  minSpeed: 28,
+  maxSpeed: 58,
   pointsPerBubble: 10,
   levelBonusPoints: 50,
-  bubblesPerLevel: 6,
+  bubblesPerLevel: 5,
   initialLives: 3,
   palette: [
     "#38bdf8",
