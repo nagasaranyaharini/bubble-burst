@@ -12,6 +12,8 @@ class BubbleBurstGame {
 
     this.bubbles = [];
     this.particles = [];
+    this.ambientDots = [];
+    this.sceneTime = 0;
     this.score = 0;
     this.popped = 0;
     this.level = 1;
@@ -20,6 +22,7 @@ class BubbleBurstGame {
     this.lastTime = 0;
     this.spawnTimer = 0;
     this.rafId = null;
+    this.resizeObserver = null;
 
     this.handleResize = this.handleResize.bind(this);
     this.handlePointerDown = this.handlePointerDown.bind(this);
@@ -29,6 +32,10 @@ class BubbleBurstGame {
   init() {
     this.handleResize();
     window.addEventListener("resize", this.handleResize);
+    if (typeof ResizeObserver !== "undefined") {
+      this.resizeObserver = new ResizeObserver(this.handleResize);
+      this.resizeObserver.observe(this.container);
+    }
     this.canvas.addEventListener("pointerdown", this.handlePointerDown);
 
     this.ui.playBtn.addEventListener("click", () => this.startGame());
@@ -38,11 +45,27 @@ class BubbleBurstGame {
     this.ui.resumeBtn.addEventListener("click", () => this.setRunning(true));
     this.ui.resetBtn.addEventListener("click", () => this.reset());
 
+    this.initAmbientDots();
     this.seedBubbles(6);
     this.updateHUD();
     this.showLanding();
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  initAmbientDots() {
+    this.ambientDots = [];
+    const count = 28;
+    for (let i = 0; i < count; i += 1) {
+      this.ambientDots.push({
+        x: Math.random(),
+        y: Math.random(),
+        radius: this.randomBetween(1.5, 4),
+        speed: this.randomBetween(0.008, 0.025),
+        alpha: this.randomBetween(0.12, 0.35),
+        hue: Math.random() > 0.5 ? "34, 211, 238" : "139, 92, 246"
+      });
+    }
   }
 
   startGame() {
@@ -222,9 +245,55 @@ class BubbleBurstGame {
     }
   }
 
+  renderBackground(ctx) {
+    const bg = ctx.createLinearGradient(0, 0, 0, this.height);
+    bg.addColorStop(0, "#0d1b3d");
+    bg.addColorStop(0.55, "#08122b");
+    bg.addColorStop(1, "#050a1a");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    const pulse = Math.sin(this.sceneTime * 0.6) * 18;
+    const purpleGlow = ctx.createRadialGradient(
+      this.width * 0.22 + pulse,
+      this.height * 0.2,
+      10,
+      this.width * 0.22 + pulse,
+      this.height * 0.2,
+      Math.max(this.width, this.height) * 0.55
+    );
+    purpleGlow.addColorStop(0, "rgba(139, 92, 246, 0.22)");
+    purpleGlow.addColorStop(1, "rgba(139, 92, 246, 0)");
+    ctx.fillStyle = purpleGlow;
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    const cyanGlow = ctx.createRadialGradient(
+      this.width * 0.78 - pulse,
+      this.height * 0.75,
+      10,
+      this.width * 0.78 - pulse,
+      this.height * 0.75,
+      Math.max(this.width, this.height) * 0.5
+    );
+    cyanGlow.addColorStop(0, "rgba(34, 211, 238, 0.16)");
+    cyanGlow.addColorStop(1, "rgba(34, 211, 238, 0)");
+    ctx.fillStyle = cyanGlow;
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    for (const dot of this.ambientDots) {
+      const px = dot.x * this.width;
+      const py = dot.y * this.height;
+      ctx.beginPath();
+      ctx.arc(px, py, dot.radius, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${dot.hue}, ${dot.alpha})`;
+      ctx.fill();
+    }
+  }
+
   render() {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.width, this.height);
+    this.renderBackground(ctx);
 
     for (const bubble of this.bubbles) {
       ctx.save();
@@ -276,6 +345,15 @@ class BubbleBurstGame {
   loop(now) {
     const dt = Math.min(0.05, Math.max(0, (now - this.lastTime) / 1000));
     this.lastTime = now;
+    this.sceneTime += dt;
+
+    for (const dot of this.ambientDots) {
+      dot.y -= dot.speed * dt;
+      if (dot.y < -0.02) {
+        dot.y = 1.02;
+        dot.x = Math.random();
+      }
+    }
 
     if (this.running) {
       this.update(dt);
