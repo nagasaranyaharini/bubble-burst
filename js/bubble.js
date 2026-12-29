@@ -3,18 +3,37 @@ class Bubble {
     this.x = options.x;
     this.y = options.y;
     this.radius = options.radius;
+    this.vx = options.vx || 0;
+    this.vy = options.vy || -options.speed;
     this.speed = options.speed;
     this.driftPhase = options.driftPhase;
+    this.driftFrequency = options.driftFrequency || 1.6;
     this.driftAmplitude = options.driftAmplitude;
     this.color = options.color;
     this.value = options.value;
   }
 
-  update(dt, canvasWidth) {
-    this.y -= this.speed * dt;
-    this.driftPhase += dt * 1.8;
-    this.x += Math.sin(this.driftPhase) * this.driftAmplitude * dt;
-    this.clampToCanvas(canvasWidth);
+  update(dt, canvasWidth, canvasHeight) {
+    this.driftPhase += dt * this.driftFrequency;
+    const sway = Math.sin(this.driftPhase) * this.driftAmplitude;
+    this.x += (this.vx + sway) * dt;
+    this.y += this.vy * dt;
+
+    // Bounce cleanly off left and right edges
+    if (this.x - this.radius < 0) {
+      this.x = this.radius;
+      this.vx = Math.abs(this.vx);
+    } else if (this.x + this.radius > canvasWidth) {
+      this.x = Math.max(this.radius, canvasWidth - this.radius);
+      this.vx = -Math.abs(this.vx);
+    }
+
+    // Continuous vertical loop: recycle smoothly below the canvas when exiting the top
+    if (canvasHeight > 0 && this.y + this.radius < -12) {
+      this.y = canvasHeight + this.radius + 8;
+      this.x = this.radius + Math.random() * Math.max(0, canvasWidth - this.radius * 2);
+      this.driftPhase = Math.random() * Math.PI * 2;
+    }
   }
 
   clampToCanvas(canvasWidth) {

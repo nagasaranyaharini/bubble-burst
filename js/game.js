@@ -128,15 +128,20 @@ class BubbleBurstGame {
     const color = this.config.palette[Math.floor(Math.random() * this.config.palette.length)];
 
     const value = Math.floor(this.randomBetween(1, 10));
+    const vx = this.randomBetween(-28, 28);
+    const vy = -speed;
 
     this.bubbles.push(
       new window.Bubble({
         x,
         y,
         radius,
+        vx,
+        vy,
         speed,
         driftPhase: Math.random() * Math.PI * 2,
-        driftAmplitude: this.randomBetween(10, 26),
+        driftFrequency: this.randomBetween(1.1, 2.4),
+        driftAmplitude: this.randomBetween(8, 24),
         color,
         value
       })
@@ -227,12 +232,7 @@ class BubbleBurstGame {
     }
 
     for (let i = this.bubbles.length - 1; i >= 0; i -= 1) {
-      const bubble = this.bubbles[i];
-      bubble.update(dt, this.width);
-
-      if (bubble.y + bubble.radius < -12) {
-        this.bubbles.splice(i, 1);
-      }
+      this.bubbles[i].update(dt, this.width, this.height);
     }
 
     for (let i = this.particles.length - 1; i >= 0; i -= 1) {
