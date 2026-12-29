@@ -169,6 +169,8 @@ class BubbleBurstGame {
     const value = forcedValue !== null ? forcedValue : Math.floor(this.randomBetween(1, 10));
     const vx = this.randomBetween(-20, 20) * speedBoost;
     const vy = -speed;
+    const driftFrequency = this.randomBetween(1.1, 2.4) * Math.min(1.8, 1 + (this.level - 1) * 0.12);
+    const driftAmplitude = this.randomBetween(8, 24) * Math.min(1.6, 1 + (this.level - 1) * 0.1);
 
     this.bubbles.push(
       new window.Bubble({
@@ -179,8 +181,8 @@ class BubbleBurstGame {
         vy,
         speed,
         driftPhase: Math.random() * Math.PI * 2,
-        driftFrequency: this.randomBetween(1.1, 2.4),
-        driftAmplitude: this.randomBetween(8, 24),
+        driftFrequency,
+        driftAmplitude,
         color,
         value
       })
