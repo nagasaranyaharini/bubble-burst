@@ -23,9 +23,11 @@ class BubbleBurstGame {
     this.spawnTimer = 0;
     this.rafId = null;
     this.resizeObserver = null;
+    this.lastTouchTime = 0;
 
     this.handleResize = this.handleResize.bind(this);
     this.handlePointerDown = this.handlePointerDown.bind(this);
+    this.handleTouchStart = this.handleTouchStart.bind(this);
     this.loop = this.loop.bind(this);
   }
 
@@ -37,6 +39,7 @@ class BubbleBurstGame {
       this.resizeObserver.observe(this.container);
     }
     this.canvas.addEventListener("pointerdown", this.handlePointerDown);
+    this.canvas.addEventListener("touchstart", this.handleTouchStart, { passive: false });
 
     this.ui.playBtn.addEventListener("click", () => this.startGame());
     this.ui.menuBtn.addEventListener("click", () => this.showLanding());
@@ -148,15 +151,47 @@ class BubbleBurstGame {
     );
   }
 
+  getCanvasCoordinates(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? this.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? this.height / rect.height : 1;
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY
+    };
+  }
+
   handlePointerDown(event) {
     if (!this.running) {
       return;
     }
 
-    const rect = this.canvas.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const y = event.clientY - rect.top;
+    // Ignore duplicate pointer events triggered right after a touch event
+    if (event.pointerType === "mouse" && performance.now() - this.lastTouchTime < 350) {
+      return;
+    }
+    if (event.pointerType === "touch") {
+      this.lastTouchTime = performance.now();
+    }
 
+    const pos = this.getCanvasCoordinates(event.clientX, event.clientY);
+    this.tryPopAt(pos.x, pos.y);
+  }
+
+  handleTouchStart(event) {
+    if (!this.running) {
+      return;
+    }
+    event.preventDefault();
+    this.lastTouchTime = performance.now();
+
+    for (const touch of event.changedTouches) {
+      const pos = this.getCanvasCoordinates(touch.clientX, touch.clientY);
+      this.tryPopAt(pos.x, pos.y);
+    }
+  }
+
+  tryPopAt(x, y) {
     for (let i = this.bubbles.length - 1; i >= 0; i -= 1) {
       if (this.bubbles[i].containsPoint(x, y)) {
         this.popBubble(i);
