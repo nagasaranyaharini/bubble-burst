@@ -232,12 +232,28 @@ class BubbleBurstGame {
 
   popBubble(index) {
     const [bubble] = this.bubbles.splice(index, 1);
-    const points = bubble.value * 5 + Math.max(5, Math.round(this.config.maxRadius - bubble.radius));
-    this.score += points;
+    this.score += this.config.pointsPerBubble;
     this.popped += 1;
-    this.level = 1 + Math.floor(this.score / this.config.pointsPerLevel);
 
     this.spawnBurst(bubble.x, bubble.y, bubble.color, bubble.radius);
+    this.spawnFeedback(bubble.x, bubble.y - bubble.radius - 8, `+${this.config.pointsPerBubble}`, "#22d3ee");
+
+    if (this.bubbles.length === 0) {
+      this.score += this.config.levelBonusPoints;
+      this.level += 1;
+      const nextCount = Math.min(
+        this.config.maxBubbles,
+        this.config.bubblesPerLevel + (this.level - 1)
+      );
+      this.seedBubbles(nextCount);
+      this.spawnFeedback(
+        this.width * 0.5,
+        this.height * 0.45,
+        `Level ${this.level}! +${this.config.levelBonusPoints} Bonus`,
+        "#c4b5fd"
+      );
+    }
+
     this.syncTargetNumber();
     this.updateHUD();
   }
@@ -293,13 +309,6 @@ class BubbleBurstGame {
   }
 
   update(dt) {
-    this.spawnTimer += dt * 1000;
-    const interval = Math.max(320, this.config.spawnIntervalMs - (this.level - 1) * 40);
-    if (this.spawnTimer >= interval) {
-      this.spawnTimer = 0;
-      this.spawnBubble(false);
-    }
-
     for (let i = this.bubbles.length - 1; i >= 0; i -= 1) {
       const bubble = this.bubbles[i];
       bubble.update(dt, this.width, this.height);
