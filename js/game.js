@@ -270,6 +270,18 @@ class BubbleBurstGame {
       this.bubbles[i].update(dt, this.width, this.height);
     }
 
+    // Resolve circular bubble-to-bubble collisions
+    for (let i = 0; i < this.bubbles.length; i += 1) {
+      for (let j = i + 1; j < this.bubbles.length; j += 1) {
+        const a = this.bubbles[i];
+        const b = this.bubbles[j];
+        if (window.Bubble.resolveCollision(a, b)) {
+          a.clampToCanvas(this.width, this.height);
+          b.clampToCanvas(this.width, this.height);
+        }
+      }
+    }
+
     for (let i = this.particles.length - 1; i >= 0; i -= 1) {
       const p = this.particles[i];
       p.life -= dt;

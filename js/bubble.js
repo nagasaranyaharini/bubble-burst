@@ -60,6 +60,56 @@ class Bubble {
     return dx * dx + dy * dy <= this.radius * this.radius;
   }
 
+  intersects(other) {
+    const dx = other.x - this.x;
+    const dy = other.y - this.y;
+    const minDist = this.radius + other.radius;
+    return dx * dx + dy * dy < minDist * minDist;
+  }
+
+  static resolveCollision(a, b) {
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    let dist = Math.hypot(dx, dy);
+    const minDist = a.radius + b.radius;
+
+    if (dist >= minDist) {
+      return false;
+    }
+
+    // Avoid division by zero if two centers coincide
+    if (dist === 0) {
+      dx = 1;
+      dy = 0;
+      dist = 1;
+    }
+
+    const nx = dx / dist;
+    const ny = dy / dist;
+    const overlap = (minDist - dist) * 0.5;
+
+    // Separate overlapping bubbles
+    a.x -= nx * overlap;
+    a.y -= ny * overlap;
+    b.x += nx * overlap;
+    b.y += ny * overlap;
+
+    // Exchange velocity along the collision normal
+    const rvx = b.vx - a.vx;
+    const rvy = b.vy - a.vy;
+    const velAlongNormal = rvx * nx + rvy * ny;
+
+    if (velAlongNormal < 0) {
+      const impulse = velAlongNormal;
+      a.vx += impulse * nx;
+      a.vy += impulse * ny;
+      b.vx -= impulse * nx;
+      b.vy -= impulse * ny;
+    }
+
+    return true;
+  }
+
   draw(ctx) {
     ctx.save();
 
