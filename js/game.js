@@ -103,7 +103,7 @@ class BubbleBurstGame {
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
     for (const bubble of this.bubbles) {
-      bubble.clampToCanvas(this.width);
+      bubble.clampToCanvas(this.width, this.height);
     }
   }
 
@@ -122,7 +122,7 @@ class BubbleBurstGame {
     const x = this.randomBetween(radius, Math.max(radius, this.width - radius));
     const y = randomY
       ? this.randomBetween(radius, Math.max(radius, this.height - radius))
-      : this.height + radius + 4;
+      : Math.max(radius, this.height - radius);
     const speedBoost = 1 + (this.level - 1) * 0.12;
     const speed = this.randomBetween(this.config.minSpeed, this.config.maxSpeed) * speedBoost;
     const color = this.config.palette[Math.floor(Math.random() * this.config.palette.length)];

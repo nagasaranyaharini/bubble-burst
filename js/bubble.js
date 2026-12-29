@@ -19,28 +19,39 @@ class Bubble {
     this.x += (this.vx + sway) * dt;
     this.y += this.vy * dt;
 
-    // Bounce cleanly off left and right edges
-    if (this.x - this.radius < 0) {
+    // Left and right wall collisions (accounting for radius)
+    if (this.x - this.radius <= 0) {
       this.x = this.radius;
       this.vx = Math.abs(this.vx);
-    } else if (this.x + this.radius > canvasWidth) {
+    } else if (this.x + this.radius >= canvasWidth) {
       this.x = Math.max(this.radius, canvasWidth - this.radius);
       this.vx = -Math.abs(this.vx);
     }
 
-    // Continuous vertical loop: recycle smoothly below the canvas when exiting the top
-    if (canvasHeight > 0 && this.y + this.radius < -12) {
-      this.y = canvasHeight + this.radius + 8;
-      this.x = this.radius + Math.random() * Math.max(0, canvasWidth - this.radius * 2);
-      this.driftPhase = Math.random() * Math.PI * 2;
+    // Top and bottom wall collisions (accounting for radius)
+    if (canvasHeight > 0) {
+      if (this.y - this.radius <= 0) {
+        this.y = this.radius;
+        this.vy = Math.abs(this.vy);
+      } else if (this.y + this.radius >= canvasHeight) {
+        this.y = Math.max(this.radius, canvasHeight - this.radius);
+        this.vy = -Math.abs(this.vy);
+      }
     }
   }
 
-  clampToCanvas(canvasWidth) {
+  clampToCanvas(canvasWidth, canvasHeight) {
     const minX = this.radius;
     const maxX = Math.max(this.radius, canvasWidth - this.radius);
     if (this.x < minX) this.x = minX;
     if (this.x > maxX) this.x = maxX;
+
+    if (canvasHeight > 0) {
+      const minY = this.radius;
+      const maxY = Math.max(this.radius, canvasHeight - this.radius);
+      if (this.y < minY) this.y = minY;
+      if (this.y > maxY) this.y = maxY;
+    }
   }
 
   containsPoint(x, y) {
